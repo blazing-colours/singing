@@ -1,5 +1,6 @@
 {
   "name": "st-eartrainer",
+  "productName": "EarTrainer",
   "version": "0.1.0",
   "description": "视唱练耳 · 实时音准检测与听音训练",
   "main": "main.js",
@@ -8,9 +9,42 @@
   "scripts": {
     "start": "electron .",
     "lan": "node server.js",
-    "test:pitch": "node test/pitch-accuracy.mjs"
+    "test:pitch": "node test/pitch-accuracy.mjs",
+    "dist": "electron-builder --win"
   },
   "devDependencies": {
-    "electron": "latest"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.xiaobai.eartrainer",
+    "productName": "EarTrainer",
+    "copyright": "Copyright © 2026 xiaobai",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/icon.png",
+      "assets/icon.ico",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "EarTrainer-${version}-portable.exe"
+    }
   }
 }

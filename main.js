@@ -23,9 +23,12 @@ const STATE_FILE = () => path.join(app.getPath("userData"), "window-state.json")
 
 /* ---------------- 曲谱库 ---------------- */
 
-// 曲谱图片放在程序目录下，跟程序一起走，不依赖用户数据目录。
-// 版本控制/拷贝整个文件夹时曲谱不会丢。
-const SCORES = path.join(__dirname, "scores");
+// 开发时曲谱放在程序目录下，跟文件夹一起走（版本控制 / 整个目录拷走都不会丢）。
+// 打包后 __dirname 指向 app.asar 内部，是只读的，mkdirSync 会直接抛 EROFS，
+// 所以必须换到用户数据目录（%APPDATA%\<productName>\scores），那里可写、卸载也不清空。
+const SCORES = app.isPackaged
+  ? path.join(app.getPath("userData"), "scores")
+  : path.join(__dirname, "scores");
 const SCORE_CATS = ["guitar", "jianpu"];
 const SCORE_INDEX = path.join(SCORES, "index.json");
 const IMG_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
