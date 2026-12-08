@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>视唱练耳 · 音准训练</title>
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+
+<div class="titlebar">
+  <div class="brand">
+    <span class="brand-dot"></span>
+    视唱练耳
+    <span class="brand-sub">Ear Trainer</span>
+  </div>
+  <div class="tb-right">
+    <span class="mic-badge" id="micBadge">麦克风未开启</span>
+    <button class="tb-btn" id="btnFloat" title="显示 / 隐藏桌面悬浮窗">悬浮窗</button>
+  </div>
+  <div class="win-btns">
+    <button class="win-btn" id="btnMin" title="最小化">—</button>
+    <button class="win-btn" id="btnMax" title="最大化 / 还原">□</button>
+    <button class="win-btn close" id="btnWinClose" title="关闭">×</button>
+  </div>
+</div>
+
+<div class="shell">
+  <nav class="sidebar">
+    <button class="nav-item active" data-tab="tuner">
+      <span class="ni-icon">◎</span><span>音准表</span>
+    </button>
+    <button class="nav-item" data-tab="sing">
+      <span class="ni-icon">♪</span><span>跟唱模唱</span>
+    </button>
+    <button class="nav-item" data-tab="pitch">
+      <span class="ni-icon">?</span><span>音高听写</span>
+    </button>
+    <button class="nav-item" data-tab="interval">
+      <span class="ni-icon">⇅</span><span>音程</span>
+    </button>
+    <button class="nav-item" data-tab="rhythm">
+      <span class="ni-icon">≡</span><span>节奏</span>
+    </button>
+    <button class="nav-item" data-tab="scores">
+      <span class="ni-icon">▤</span><span>曲谱</span>
+    </button>
+
+    <div class="nav-stats">
+      <div class="stat-row"><span>今日</span><b id="statToday">0 题</b></div>
+      <div class="stat-row"><span>正确率</span><b id="statAcc">—</b></div>
+      <button class="link-btn" id="btnReset">清零</button>
+    </div>
+  </nav>
+
+  <main class="content">
+
+    <!-- ============ 音准表 ============ -->
+    <section class="tab active" id="tab-tuner">
+      <div class="panel tuner-main">
+        <div class="tuner-head">
+          <div class="note-wrap">
+            <div class="note-big" id="noteBig">--</div>
+            <div class="note-sub"><span id="solfege">点「开启麦克风」</span></div>
+          </div>
+          <div class="freq-wrap">
+            <span class="freq-num" id="freqText">--</span>
+            <span class="freq-unit">Hz</span>
+          </div>
+        </div>
+
+        <div class="meter">
+          <div class="meter-scale">
+            <span>-50</span><span>-25</span><span>0</span><span>+25</span><span>+50</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-zone zone-perfect"></div>
+            <div class="meter-zone zone-good-l"></div>
+            <div class="meter-zone zone-good-r"></div>
+            <div class="meter-tick" style="left:50%"></div>
+            <div class="meter-pointer" id="pointer" style="left:50%"></div>
+          </div>
+          <div class="meter-labels"><span>偏低 ♭</span><span>偏高 ♯</span></div>
+        </div>
+
+        <div class="verdict" id="verdict">--</div>
+
+        <canvas class="trail" id="trail"></canvas>
+
+        <div class="tuner-actions">
+          <button class="btn primary" id="btnMic">开启麦克风</button>
+          <label class="switch">
+            <input type="checkbox" id="holdPeak" />
+            <span>冻结最准值</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="panel side-panel">
+        <h3>参考音</h3>
+        <p class="hint">点琴键听音 → 对着麦克风跟唱 → 看上面偏了多少音分</p>
+        <div class="piano" id="piano"></div>
+        <div class="side-row">
+          <button class="btn ghost" id="btnReplay">再听一次</button>
+          <span class="mini" id="targetInfo">未选参考音</span>
+        </div>
+        <div class="divider"></div>
+        <div class="tip">
+          <b>跟唱要诀</b>
+          <p>别跟着耳朵"修正"，一上来就唱准。唱偏了说明你心里的音高记忆是错的 —— 这才是要练的东西。</p>
+          <p class="dim">建议戴耳机。笔记本外放时，程序会暂时屏蔽拾音，避免把自己的琴声当成你唱的音。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 跟唱模唱 ============ -->
+    <section class="tab" id="tab-sing">
+      <div class="panel wide">
+        <div class="panel-head">
+          <h2>跟唱模唱</h2>
+          <p class="hint">系统弹一个音 → 你唱出来 → 判定准不准。这是练音准最直接的一关。</p>
+        </div>
+
+        <div class="sing-stage">
+          <div class="sing-col">
+            <span class="lbl">目标音</span>
+            <div class="big-token" id="singTarget">--</div>
+            <div class="sing-cents" id="singPlays">--</div>
+          </div>
+          <div class="sing-arrow">→</div>
+          <div class="sing-col">
+            <span class="lbl">你唱的</span>
+            <div class="big-token" id="singYou">--</div>
+            <div class="sing-cents" id="singCents">--</div>
+          </div>
+          <div class="sing-col">
+            <span class="lbl">判定</span>
+            <div class="verdict-slot"><div class="verdict-badge" id="singResult">待唱</div></div>
+            <div class="sing-cents">&nbsp;</div>
+          </div>
+        </div>
+
+        <div class="sing-progress"><div class="sing-progress-bar" id="singBar"></div></div>
+
+        <div class="actions">
+          <button class="btn primary" id="btnSingNew">出题</button>
+          <button class="btn" id="btnSingStart" disabled>开始唱</button>
+          <button class="btn ghost" id="btnSingPlay">▶ 重听</button>
+        </div>
+
+        <div class="options-line">
+          <label>提示
+            <select id="singHint">
+              <option value="free">可反复听（模唱）</option>
+              <option value="once" selected>只听一遍（记音高）</option>
+              <option value="none">不给音（看谱唱）</option>
+            </select>
+          </label>
+          <label>难度
+            <select id="singRange">
+              <option value="easy">C4–B4（近）</option>
+              <option value="normal" selected>C4–G4（常用）</option>
+              <option value="wide">C3–C5（宽）</option>
+            </select>
+          </label>
+          <label>容差
+            <select id="singTol">
+              <option value="20">±20 音分（严）</option>
+              <option value="35" selected>±35 音分（标准）</option>
+              <option value="50">±50 音分（宽）</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 音高听写 ============ -->
+    <section class="tab" id="tab-pitch">
+      <div class="panel wide">
+        <div class="panel-head">
+          <h2>音高听写</h2>
+          <p class="hint">听一个音，说出它是哪个音名。答完立刻给结果。</p>
+        </div>
+
+        <div class="quiz-stage">
+          <button class="play-orb" id="btnPitchPlay">▶</button>
+          <div class="quiz-feedback" id="pitchFeedback">点圆形按钮听音</div>
+          <div class="ref-row">
+            <button class="btn ghost sm" id="btnPitchRefC">听中央 C（do）</button>
+            <label class="switch"><input type="checkbox" id="pitchUseC" /> 每题先放 C</label>
+          </div>
+          <div class="ref-hint">
+            相对音准练法：先记住 C4 的音高，再按音程往上/往下数。别猜，数是靠"心里唱"。
+          </div>
+        </div>
+
+        <div class="answer-grid" id="pitchAnswers"></div>
+
+        <div class="options-line">
+          <label>音域
+            <select id="pitchRange">
+              <option value="c4" selected>C4–B4（中央八度）</option>
+              <option value="c3">C3–B3（低八度）</option>
+              <option value="c5">C5–B5（高八度）</option>
+            </select>
+          </label>
+          <label>音阶
+            <select id="pitchScale">
+              <option value="diatonic" selected>自然音（无升降）</option>
+              <option value="chromatic">半音阶（含升降）</option>
+            </select>
+          </label>
+          <button class="btn ghost sm" id="btnPitchNext">下一题</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 音程 ============ -->
+    <section class="tab" id="tab-interval">
+      <div class="panel wide">
+        <div class="panel-head">
+          <h2>音程</h2>
+          <div class="seg" id="intervalMode">
+            <button class="seg-btn active" data-mode="compare">比较大小</button>
+            <button class="seg-btn" data-mode="dictation">听辨音程</button>
+          </div>
+        </div>
+
+        <div class="quiz-stage">
+          <button class="play-orb" id="btnIntPlay">▶</button>
+          <div class="quiz-feedback" id="intFeedback">点圆形按钮听两个音</div>
+        </div>
+
+        <div id="compareAnswers" class="answer-grid cols-3">
+          <button class="ans-btn" data-ans="up">第二个更大 ↑</button>
+          <button class="ans-btn" data-ans="down">第二个更小 ↓</button>
+          <button class="ans-btn" data-ans="same">一样大 =</button>
+        </div>
+
+        <div id="dictationAnswers" class="answer-grid cols-4 hidden"></div>
+
+        <div class="options-line">
+          <label id="compareLevelWrap">难度
+            <select id="compareLevel">
+              <option value="1,2">1–2 个半音（难）</option>
+              <option value="3,5" selected>3–5 个半音</option>
+              <option value="6,12">6–12 个半音（易）</option>
+            </select>
+          </label>
+          <label id="dictationRangeWrap" class="hidden">范围
+            <select id="dictationRange">
+              <option value="0,7" selected>纯八度内（常用）</option>
+              <option value="0,12">含八度</option>
+            </select>
+          </label>
+          <button class="btn ghost sm" id="btnIntNext">下一题</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 节奏 ============ -->
+    <section class="tab" id="tab-rhythm">
+      <div class="panel wide">
+        <div class="panel-head">
+          <h2>节奏</h2>
+          <div class="seg" id="rhythmMode">
+            <button class="seg-btn active" data-mode="tap">跟打节奏</button>
+            <button class="seg-btn" data-mode="metro">节拍器</button>
+          </div>
+        </div>
+
+        <div class="rhythm-stage">
+          <div class="beat-row" id="beatRow"></div>
+          <div class="metro-face hidden" id="metroFace">
+            <b id="metroBpm">96</b>
+            <span>BPM · 4 / 4</span>
+          </div>
+          <div class="pattern-strip" id="patternStrip">
+            <canvas class="rhythm-pattern" id="rhythmPattern"></canvas>
+            <div class="pattern-caption">
+              <span id="patternPhase">等出题</span>
+              <span class="pattern-tip">先听一遍示范，再对着谱打</span>
+            </div>
+          </div>
+          <canvas class="rhythm-canvas" id="rhythmCanvas"></canvas>
+          <button class="tap-pad" id="tapPad">
+            <span class="tap-pad-label">敲这里</span>
+            <span class="tap-pad-hint">也可以按空格键</span>
+          </button>
+          <div class="rhythm-legend">竖线＝该敲位置　点在上＝抢拍、在下＝拖拍　空心＝多敲</div>
+          <div class="rhythm-result" id="rhythmResult">点「开始」，先听一小节预备拍，然后跟着敲</div>
+
+          <div class="rhythm-stats hidden" id="rhythmStats">
+            <div class="rs-item"><span>命中</span><b id="rsHit">--</b></div>
+            <div class="rs-item"><span>平均偏差</span><b id="rsAvg">--</b></div>
+            <div class="rs-item"><span>抢 / 拖</span><b id="rsBias">--</b></div>
+            <div class="rs-item"><span>稳定度</span><b id="rsStd">--</b></div>
+            <div class="rs-item"><span>评级</span><b id="rsGrade">--</b></div>
+          </div>
+
+          <div class="actions">
+            <button class="btn primary" id="btnRhythmStart">开始</button>
+            <button class="btn ghost" id="btnRhythmStop" disabled>停</button>
+          </div>
+        </div>
+
+        <div class="options-line">
+          <label>速度
+            <select id="rhythmBpm">
+              <option value="60">60（慢）</option>
+              <option value="72">72</option>
+              <option value="84" selected>84</option>
+              <option value="96">96</option>
+              <option value="108">108</option>
+              <option value="120">120</option>
+            </select>
+          </label>
+          <label>难度
+            <select id="rhythmLevel">
+              <option value="1" selected>四分音符</option>
+              <option value="2">含八分音符</option>
+              <option value="3">十六分 / 附点</option>
+              <option value="4">切分音</option>
+            </select>
+          </label>
+          <label>长度
+            <select id="rhythmBars">
+              <option value="1">1 小节</option>
+              <option value="2" selected>2 小节</option>
+            </select>
+          </label>
+          <label class="switch"><input type="checkbox" id="rhythmGuide" checked /> 显示节奏谱</label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 曲谱 ============ -->
+    <section class="tab" id="tab-scores">
+      <div class="panel wide">
+        <div class="panel-head">
+          <h2>曲谱</h2>
+          <div class="seg" id="scoreCat">
+            <button class="seg-btn active" data-cat="guitar">吉他谱</button>
+            <button class="seg-btn" data-cat="jianpu">简谱</button>
+          </div>
+        </div>
+
+        <div class="score-toolbar">
+          <button class="btn primary sm" id="btnScoreAdd">＋ 添加图片</button>
+          <button class="btn ghost sm" id="btnScoreFolder">打开文件夹</button>
+          <span class="mini" id="scoreCount"></span>
+        </div>
+
+        <div class="score-scroll">
+          <div class="score-grid" id="scoreGrid"></div>
+          <div class="score-empty" id="scoreEmpty">
+            <b>这里还是空的</b>
+            <p id="scoreEmptyHint">点「添加图片」，把吉他谱的截图选进来。图片会复制到程序文件夹的 scores 目录里，不会动你原来的文件。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ============ 曲谱查看器 ============ -->
+<div class="viewer hidden" id="viewer">
+  <div class="viewer-bar">
+    <span class="viewer-name" id="viewerName"></span>
+    <div class="viewer-tools">
+      <button class="vbtn" id="vZoomOut" title="缩小">−</button>
+      <span class="vzoom" id="vZoom">100%</span>
+      <button class="vbtn" id="vZoomIn" title="放大">＋</button>
+      <button class="vbtn" id="vFit" title="适应窗口">适应</button>
+      <span class="vtools-sep"></span>
+      <button class="vbtn" id="vOnTop" title="让这个窗口压在其他软件上面">置顶</button>
+      <button class="vbtn" id="vAutoScroll" title="自动向下滚动">自动滚</button>
+      <select class="vspeed" id="vSpeed" title="滚动速度">
+        <option value="14">慢</option>
+        <option value="30" selected>中</option>
+        <option value="56">快</option>
+        <option value="96">很快</option>
+      </select>
+      <button class="vbtn close" id="vClose" title="关闭">×</button>
+    </div>
+  </div>
+  <div class="viewer-stage" id="viewerStage">
+    <img id="viewerImg" alt="" draggable="false" />
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

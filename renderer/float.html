@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>Pitch</title>
+<link rel="stylesheet" href="./float.css" />
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="head">
+      <div class="note" id="fNote">--</div>
+      <div class="btns">
+        <button class="fbtn" id="fOpen" title="打开主界面">≡</button>
+        <button class="fbtn" id="fClose" title="隐藏悬浮窗">×</button>
+      </div>
+    </div>
+
+    <div class="meta">
+      <span class="cents" id="fCents">待机</span>
+      <span class="hz" id="fHz"></span>
+    </div>
+
+    <div class="bar">
+      <div class="bar-center"></div>
+      <div class="bar-fill" id="fFill"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./float.js"></script>
+</body>
+</html>
