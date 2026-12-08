@@ -38,7 +38,7 @@ npm run dist        # → dist/EarTrainer-0.1.0-portable.exe
 
 `electron-builder` 配的是 `portable` target：单文件、自解压、不写注册表。产物约 106MB（整个 Electron 运行时）。
 
-**未做代码签名**，所以产物在别人的 Windows 上会触发 SmartScreen「已保护你的电脑」。这是预期行为，不是打包出错。分发时需要告知用户点「更多信息 → 仍要运行」。
+**未做代码签名**（需要买付费证书）。别人首次运行时 Windows 会弹「已保护你的电脑」，得点「更多信息 → 仍要运行」。这句写进发布说明，不然容易劝退。
 
 ## 架构
 
@@ -62,7 +62,7 @@ renderer/ ── 同一份代码，桌面与手机共用
 
 ## 三个关键设计决策
 
-这几处是非显然的选择，改之前先看理由。
+改这几处之前先看理由。
 
 ### 1. 用自定义 `app://` 协议，不用 `file://`
 
@@ -150,7 +150,7 @@ const SCORES = app.isPackaged
   : path.join(__dirname, "scores");
 ```
 
-`productName` 决定 userData 目录名（`%APPDATA%\EarTrainer`）。注意生效的是 `package.json` **顶层**的 `productName`，`build.productName` 不参与 —— 只写后者的话目录会变成 `st-eartrainer`。
+`productName` 决定 userData 目录名（`%APPDATA%\EarTrainer`）。生效的是 `package.json` **顶层**那个，`build.productName` 不参与；只写后者，目录会变成 `st-eartrainer`。
 
 其他 `__dirname` 引用（`renderer/`、`preload.js`、`assets/`）都是只读资源，asar 内部读取正常，不需要改。
 
@@ -166,7 +166,7 @@ const isDesktop = !!(window.desktop && window.desktop.isDesktop);
 
 手机浏览器里没有 preload，`isDesktop` 为 false，于是隐藏依赖麦克风的模块（音准表、跟唱）和所有 IPC 相关功能（曲谱导入、窗口置顶）。
 
-**这是硬约束，不是懒**：http 页面不是 secure context，`getUserMedia` 在手机浏览器里直接不可用。要开这两个模块，必须上 HTTPS。
+**这是硬约束**：http 页面不是 secure context，`getUserMedia` 在手机浏览器里直接不可用。要开这两个模块只能上 HTTPS。
 
 手机端首次访问需要放行 Windows 防火墙的 7788 端口，且每次运行只弹一次提示 —— 用户手滑点了取消，后续会一直连不上。
 
@@ -193,7 +193,7 @@ dist/                    打包产物（gitignore）
 
 ## 已知限制
 
-- **只测单音**。YIN 是单音基频估计，对和弦、复音、多人同时说话无效。这是算法本身的边界，不是参数没调好。
+- **只测单音**。YIN 做单音基频估计，和弦、复音、多人同时说话时结果无效。
 - **只打了 Windows x64 包**。Mac/Linux 需在对应平台执行 `npx electron-builder --mac|--linux`，未验证。
 - **无代码签名**，分发会被 SmartScreen 拦一次。
 - **手机端不能导入曲谱**，只能看。导入走 IPC，手机没有 preload。
