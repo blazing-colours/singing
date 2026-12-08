@@ -109,6 +109,10 @@ C:\Users\<用户名>\AppData\Roaming\EarTrainer\
 - 只提供 Windows x64 版本。
 - 未购买代码签名证书。
 
+## 开发
+
+要改代码、了解架构与实现细节，见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
 ## License
 
 MIT
