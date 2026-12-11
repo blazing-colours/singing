@@ -13,36 +13,8 @@
 
 const $ = (s) => document.querySelector(s);
 
-/* 节奏型：拍点位置，单位是「拍」，一小节 4 拍 */
-const PATTERNS = {
-  1: [ // 四分音符 + 休止
-    [0, 1, 2, 3],
-    [0, 1, 2],
-    [0, 1, 3],
-    [0, 2, 3],
-    [0, 2],
-  ],
-  2: [ // 八分音符
-    [0, 0.5, 1, 2, 3],
-    [0, 1, 1.5, 2, 3, 3.5],
-    [0, 0.5, 1, 1.5, 2, 3],
-    [0, 1, 2, 2.5, 3],
-    [0, 0.5, 1, 2.5, 3],
-  ],
-  3: [ // 十六分 / 附点
-    [0, 0.25, 0.5, 0.75, 1, 3],
-    [0, 0.5, 1, 1.5, 2, 2.75, 3, 3.5],
-    [0, 1, 1.25, 1.5, 2, 3, 3.5],
-    [0, 0.75, 1.5, 2, 2.5, 3],
-    [0, 0.25, 0.5, 1, 2, 2.5, 3.25],
-  ],
-  4: [ // 切分
-    [0.5, 1, 1.5, 2.5, 3, 3.5],
-    [0, 1, 1.5, 2, 2.5, 3.5],
-    [0.5, 1, 2, 2.5, 3, 3.75],
-    [0, 1.25, 1.5, 2, 3, 3.5],
-  ],
-};
+/* 节奏型数据与解析都在 rhythm-core.js：那边不碰 DOM，能用 node 直接测 */
+import { PATTERNS, parseRhythm, onsetsToNotes, BEATS_PER_BAR } from "./rhythm-core.js";
 
 const COL_GOOD = "#35d08a";
 const COL_OK = "#f5b544";
@@ -63,6 +35,9 @@ export function initRhythm({ getCtx, record }) {
     level: $("#rhythmLevel"),
     bars: $("#rhythmBars"),
     guide: $("#rhythmGuide"),
+    custom: $("#rhythmCustom"),
+    text: $("#rhythmText"),
+    textMsg: $("#rhythmTextMsg"),
     beatRow: $("#beatRow"),
     strip: $("#patternStrip"),
     pattern: $("#rhythmPattern"),
@@ -89,6 +64,7 @@ export function initRhythm({ getCtx, record }) {
   let latency = 0;
   let mode = "tap";
   let session = null;
+  let preview = null;  // 自己写的节奏型：还没开始也要能看见谱
   let running = false;
   let raf = 0;
   let metroTimer = 0;
@@ -167,29 +143,20 @@ export function initRhythm({ getCtx, record }) {
 
   /* ---------------- 节奏谱 ---------------- */
 
-  /** 从小节的各音符画起：符头、符干、符杠/符尾、附点、小节线、拍号 */
-  function drawBarNotes(onsets, bx, u, baseY, stemH) {
-    if (!onsets || !onsets.length) return;
+  /** 从一小节的音符表画起：符头、符干、符杠/符尾、附点、小节线、拍号
+   *  notes = [{at, dur, rest}]，at / dur 单位是拍
+   */
+  function drawBarNotes(notes, bx, u, baseY, stemH) {
+    if (!notes || !notes.length) return;
     const topY = baseY - stemH;
     const xAt = (o) => bx + 6 + o * u;
 
-    // 时值：到下一个音符（最后一个到小节末）
-    const durs = onsets.map((o, i) =>
-      (i + 1 < onsets.length ? onsets[i + 1] : 4) - o
-    );
+    const heads = notes.map((n) => {
+      const x = xAt(n.at);
+      if (n.rest) return { x, sx: x, dur: n.dur, rest: true };
 
-    // 按拍分组，符杠只在拍内连（不在拍与拍之间跨，读起来最清楚）
-    const groups = new Map();
-    onsets.forEach((o, i) => {
-      const b = Math.floor(o + 1e-9);
-      if (!groups.has(b)) groups.set(b, []);
-      groups.get(b).push(i);
-    });
-
-    const heads = onsets.map((o, i) => {
-      const x = xAt(o);
-      const dur = durs[i];
-      const hollow = dur >= 2 - 1e-6;
+      const hollow = n.dur >= 2 - 1e-6;
+      const whole = n.dur >= BEATS_PER_BAR - 1e-6;  // 全音符没有符干
 
       p2.beginPath();
       p2.ellipse(x, baseY - 1, 5.6, 4.1, -0.36, 0, Math.PI * 2);
@@ -205,45 +172,64 @@ export function initRhythm({ getCtx, record }) {
       }
 
       // 符干（一律朝上）
-      p2.strokeStyle = COL_NOTE;
-      p2.lineWidth = 1.5;
-      p2.beginPath();
-      p2.moveTo(x + 4.4, baseY - 2.4);
-      p2.lineTo(x + 4.4, topY);
-      p2.stroke();
+      if (!whole) {
+        p2.strokeStyle = COL_NOTE;
+        p2.lineWidth = 1.5;
+        p2.beginPath();
+        p2.moveTo(x + 4.4, baseY - 2.4);
+        p2.lineTo(x + 4.4, topY);
+        p2.stroke();
+      }
 
       // 附点
-      if (isDotted(dur)) {
+      if (isDotted(n.dur)) {
         p2.fillStyle = COL_NOTE;
         p2.beginPath();
         p2.arc(x + 10.5, baseY - 3.6, 1.9, 0, Math.PI * 2);
         p2.fill();
       }
 
-      return { x, sx: x + 4.4, dur };
+      return { x, sx: x + 4.4, dur: n.dur, rest: false };
     });
 
-    // 符杠：拍内相邻两个音符，间隔够近就连
+    // 符杠：同一拍内、相邻、中间没有休止才连（跨拍连起来反而难读）
     const beamed = new Set();
-    for (const idxs of groups.values()) {
-      for (let k = 1; k < idxs.length; k++) {
-        const i0 = idxs[k - 1], i1 = idxs[k];
-        const gap = onsets[i1] - onsets[i0];
-        const levels = gap <= 0.3 ? 2 : gap <= 0.55 ? 1 : 0;
-        if (!levels) continue;
-        const x0 = heads[i0].sx, x1 = heads[i1].sx;
-        p2.fillStyle = COL_NOTE;
-        for (let l = 0; l < levels; l++) {
-          p2.fillRect(x0, topY - 1.7 + l * 7.4, x1 - x0, 3.4);
-        }
-        beamed.add(i0);
-        beamed.add(i1);
+    for (let i = 1; i < notes.length; i++) {
+      if (notes[i - 1].rest || notes[i].rest) continue;
+      if (Math.floor(notes[i - 1].at + 1e-9) !== Math.floor(notes[i].at + 1e-9)) continue;
+
+      const gap = notes[i].at - notes[i - 1].at;
+      const levels = gap <= 0.3 ? 2 : gap <= 0.55 ? 1 : 0;
+      if (!levels) continue;
+
+      const x0 = heads[i - 1].sx;
+      const x1 = heads[i].sx;
+      p2.fillStyle = COL_NOTE;
+      for (let l = 0; l < levels; l++) {
+        p2.fillRect(x0, topY - 1.7 + l * 7.4, x1 - x0, 3.4);
       }
+      beamed.add(i - 1);
+      beamed.add(i);
+    }
+
+    // 三连音标个 3：不标的话，三根 1/3 拍的符干看着像写错了
+    const isThird = (d) => Math.abs(d - 1 / 3) < 1e-6;
+    for (let i = 2; i < notes.length; i++) {
+      const [a, b, c] = [notes[i - 2], notes[i - 1], notes[i]];
+      if (a.rest || b.rest || c.rest) continue;
+      if (!isThird(a.dur) || !isThird(b.dur) || !isThird(c.dur)) continue;
+      if (Math.floor(a.at + 1e-9) !== Math.floor(c.at + 1e-9)) continue;
+
+      const x = (heads[i - 2].x + heads[i].x) / 2;
+      p2.fillStyle = COL_NOTE;
+      p2.font = "italic 10px system-ui, sans-serif";
+      p2.textAlign = "center";
+      p2.fillText("3", x + 4, topY - 6);
     }
 
     // 没连上符杠的短音符单独画符尾
     heads.forEach((h, i) => {
-      if (beamed.has(i)) return;
+      if (h.rest || beamed.has(i)) return;
       const dur = h.dur;
       if (dur >= 0.85) return; // 四分及以上不需要符尾
       const flags = dur <= 0.3 ? 2 : 1;
@@ -263,8 +249,9 @@ export function initRhythm({ getCtx, record }) {
     if (!pw || !ph) return;
     p2.clearRect(0, 0, pw, ph);
 
-    const s = session;
-    if (!s || s.kind !== "tap" || !s.pattern) {
+    // 没在跑的时候，如果自己写了节奏型，就把谱先画出来 —— 边写边看
+    const s = session && session.kind === "tap" ? session : preview;
+    if (!s || !s.notes) {
       p2.fillStyle = "#3b4054";
       p2.font = "12px system-ui, sans-serif";
       p2.textAlign = "center";
@@ -339,7 +326,7 @@ export function initRhythm({ getCtx, record }) {
         p2.stroke();
       }
 
-      drawBarNotes(s.pattern[bi], bx, u, baseY, stemH);
+      drawBarNotes(s.notes[bi], bx, u, baseY, stemH);
 
       // 拍号
       p2.fillStyle = bi === curBar ? "rgba(160,185,255,.9)" : "#5a6076";
@@ -556,19 +543,31 @@ export function initRhythm({ getCtx, record }) {
 
   /* ---------------- 跟打 ---------------- */
 
+  /** 这一轮打哪条节奏型：自己写的用解析结果，否则从难度库里抽 */
+  function pickPattern() {
+    if (Number(el.level.value) === 0) {
+      const r = parseRhythm(el.text.value);
+      return r.ok ? r.onsets : null;
+    }
+
+    const lib = PATTERNS[Number(el.level.value)];
+    const bars = Number(el.bars.value);
+    const out = [];
+    for (let i = 0; i < bars; i++) {
+      out.push(lib[Math.floor(Math.random() * lib.length)].slice());
+    }
+    return out;
+  }
+
   function startTap() {
+    const pattern = pickPattern();
+    if (!pattern) return false;
+
     const bpm = Number(el.bpm.value);
     const beat = 60 / bpm;
     const barDur = beat * 4;
-    const bars = Number(el.bars.value);
-    const level = Number(el.level.value);
-
-    // 每小节抽一个节奏型
-    const lib = PATTERNS[level];
-    const pattern = [];
-    for (let i = 0; i < bars; i++) {
-      pattern.push(lib[Math.floor(Math.random() * lib.length)].slice());
-    }
+    const bars = pattern.length;
+    const notes = pattern.map(onsetsToNotes);
 
     const tDemo = ctx.currentTime + 0.45;
     const tCount = tDemo + bars * barDur;
@@ -598,6 +597,7 @@ export function initRhythm({ getCtx, record }) {
       barDur,
       bars,
       pattern,
+      notes,
       tDemo,
       tCount,
       tPlay,
@@ -732,13 +732,66 @@ export function initRhythm({ getCtx, record }) {
 
   /* ---------------- 启停 ---------------- */
 
+  const TEXT_KEY = "eartrainer.rhythm.text";
+  const LEVEL_KEY = "eartrainer.rhythm.level";
+
+  const isCustom = () => Number(el.level.value) === 0;
+
+  /** 自己写的节奏型：解析一次，顺手更新提示文字和画谱用的 preview */
+  function syncCustom() {
+    if (!isCustom() || mode !== "tap") {
+      preview = null;
+      return null;
+    }
+
+    const r = parseRhythm(el.text.value);
+    if (!r.ok) {
+      el.textMsg.textContent = r.error;
+      el.textMsg.className = "rhythm-custom-msg bad";
+      preview = null;
+      return null;
+    }
+
+    const points = r.onsets.reduce((s, a) => s + a.length, 0);
+    el.textMsg.textContent = `${r.totalBars} 小节 · ${points} 个拍点`;
+    el.textMsg.className = "rhythm-custom-msg";
+
+    // 还没开始也要能看见谱：给 drawPattern 一个没有播放头的假会话
+    preview = {
+      kind: "tap",
+      bars: r.totalBars,
+      pattern: r.onsets,
+      notes: r.bars,
+      beat: 0.5,
+      barDur: 2,
+      tDemo: 0,
+      tPlay: 0,
+    };
+    return r;
+  }
+
+  /** 只有「我自己写」才显示输入框；小节数由写的内容决定，长度选择就藏起来 */
+  function syncControls() {
+    const tap = mode === "tap";
+    const custom = tap && isCustom();
+
+    el.level.disabled = !tap;
+    el.bars.disabled = !tap;
+    el.bars.closest("label").hidden = custom;
+    el.guide.disabled = !tap;
+    el.custom.classList.toggle("hidden", !custom);
+    syncCustom();
+  }
+
   function resetUi() {
     el.stats.classList.add("hidden");
     el.canvas.parentElement.classList.remove("done");
     el.result.className = "rhythm-result";
-    el.result.textContent = mode === "tap"
-      ? "点「开始」，先看谱听一小节示范，再跟着打"
-      : "节拍器在跑，跟着点头就行";
+    el.result.textContent = mode !== "tap"
+      ? "节拍器在跑，跟着点头就行"
+      : isCustom()
+        ? "点「开始」，先听一遍你写的节奏型，再跟着打"
+        : "点「开始」，先看谱听一小节示范，再跟着打";
     setPhase("等出题");
   }
 
@@ -749,6 +802,19 @@ export function initRhythm({ getCtx, record }) {
 
     stopAll(true);
     resetUi();
+
+    // 自己写的节奏型没写好就明说哪一小节差几拍，不要拿上一轮的谱凑合
+    if (mode === "tap" && isCustom()) {
+      const r = parseRhythm(el.text.value);
+      if (!r.ok) {
+        el.result.textContent = r.error;
+        el.result.className = "rhythm-result no";
+        el.start.disabled = false;
+        el.stop.disabled = true;
+        return;
+      }
+    }
+
     fit();
 
     el.start.disabled = true;
@@ -827,10 +893,7 @@ export function initRhythm({ getCtx, record }) {
       el.pad.classList.toggle("hidden", !isTap);
       el.metroFace.classList.toggle("hidden", isTap);
       el.canvas.parentElement.classList.toggle("metro-mode", !isTap);
-      // 节拍器用不到这三项
-      el.level.disabled = !isTap;
-      el.bars.disabled = !isTap;
-      el.guide.disabled = !isTap;
+      syncControls();
 
       syncMetroBpm();
       resetUi();
@@ -838,13 +901,38 @@ export function initRhythm({ getCtx, record }) {
     });
   });
 
+  el.level.addEventListener("change", () => {
+    localStorage.setItem(LEVEL_KEY, el.level.value);
+    if (!running) session = null;   // 换难度后别再画上一轮的谱
+    syncControls();
+    resetUi();
+    redraw();
+  });
+
+  el.text.addEventListener("input", () => {
+    localStorage.setItem(TEXT_KEY, el.text.value);
+    if (!running) session = null;
+    syncCustom();
+    resetUi();
+    redraw();
+  });
+
   el.bpm.addEventListener("change", () => {
     syncMetroBpm();
     if (running && mode === "metro") start();
   });
 
+  // 上次写的节奏型留着，不用每次重敲
+  const savedLevel = localStorage.getItem(LEVEL_KEY);
+  const savedText = localStorage.getItem(TEXT_KEY);
+  if (savedText) el.text.value = savedText;
+  if (savedLevel && el.level.querySelector(`option[value="${savedLevel}"]`)) {
+    el.level.value = savedLevel;
+  }
+
   syncMetroBpm();
   renderBeatRow();
+  syncControls();
   fit();
 
   return {

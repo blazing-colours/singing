@@ -31,6 +31,7 @@ renderer/
   pitch.js               音高听写
   interval.js            音程比较 / 听辨
   scores.js              曲谱列表与大图查看
+  rhythm-core.js         节奏型：写法解析 / 难度库（纯数据，node 可测）
   rhythm.js              节奏谱渲染 + 音频调度 + 敲击判定
   melody-core.js         唱谱评测的纯逻辑：简谱解析 / 移调 / 对齐判定
   melody.js              唱谱评测的界面与录制
@@ -38,6 +39,7 @@ renderer/
 test/pitch-accuracy.mjs  音高检测精度自测
 test/melody-core.test.mjs 简谱解析、移调、试听时间轴自测
 test/melody-free.test.mjs 自由唱：切音、序列对齐、定调自测
+test/rhythm-core.test.mjs 节奏型写法解析、拍数校验、难度库自测
 assets/icon.png          托盘 / 窗口图标
 assets/icon.ico          快捷方式 / 安装包图标
 scores/                  曲谱数据（gitignore，运行时自动创建）
@@ -122,9 +124,37 @@ app.commandLine.appendSwitch("disable-gpu");
 
 ```bash
 npm run test:pitch
-npm run test:melody   # 简谱解析 + 时间窗判定，72 项
-npm run test:free     # 自由唱切音 + 对齐，31 项
+npm run test:melody   # 简谱解析 + 试听时间轴，61 项
+npm run test:free     # 自由唱切音 + 对齐，41 项
+npm run test:rhythm   # 节奏型写法解析 + 难度库，106 项
 ```
+
+## 节奏型的写法与解析
+
+解析放在 `rhythm-core.js`，不碰 DOM 也不碰 `AudioContext` —— 拍数校验这种逻辑最该被单测盯住，混在画布里就只能靠手点了。`rhythm.js` 只拿两样东西：
+
+```js
+onsets[i]            // 第 i 小节的拍点位置（拍），排声和判定用
+bars[i]              // [{ at, dur, rest }]，画谱用（要区分四分和四分+休止）
+```
+
+写法沿用了唱谱页的简谱约定，只把音级换成 `x`，不用记第二套符号：
+
+| 写法 | 意思 |
+| --- | --- |
+| `x` | 一拍 |
+| `x_` / `x__` | 半拍 / 四分之一拍（每多一个下划线再减半） |
+| `x.` | 附点，×1.5；`x_.` = 0.75 拍 |
+| `0` | 休止，同样能带 `_` 和 `.` |
+| `-` | 延长一拍，贴在前一个音的时值上 |
+| `\|` | 小节线 |
+| `(x x x)` | 三连音：括号里几个音就把一拍平分成几份 |
+
+**一小节必须正好 4 拍，不自动补齐。** 补齐看着友好，实际是把「你写错了」藏起来——等你跟着打、发现拍子对不上，已经很难倒推是哪一小节少了半拍。所以宁可当场报「第 2 小节只有 3 拍，还差 1 拍」。
+
+只有拍点没有时值的来源（难度库里那 19 组）走 `onsetsToNotes`：时值取到下一个拍点，最后一个补到小节末；弱起（第一个拍点不在小节头）时前面补一个休止，否则画出来时值加起来不够四拍，符头会挤在中间。
+
+记谱上两处和时值有关：四拍全音符不画符干；1/3 拍的连续三个音在符杠上方标 `3`——不标的话看着像写错了。
 
 ## 时钟与调度
 

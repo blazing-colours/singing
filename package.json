@@ -11,7 +11,8 @@
     "test:pitch": "node test/pitch-accuracy.mjs",
     "test:melody": "node test/melody-core.test.mjs",
     "dist": "electron-builder --win",
-    "test:free": "node test/melody-free.test.mjs"
+    "test:free": "node test/melody-free.test.mjs",
+    "test:rhythm": "node test/rhythm-core.test.mjs"
   },
   "devDependencies": {
     "electron": "^45.6.1",

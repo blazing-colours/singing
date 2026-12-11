@@ -401,6 +401,28 @@
           </div>
         </div>
 
+        <div class="rhythm-custom hidden" id="rhythmCustom">
+          <div class="rhythm-custom-top">
+            <label class="rhythm-custom-input">
+              <span>我的节奏型</span>
+              <input id="rhythmText" spellcheck="false" autocomplete="off"
+                     placeholder="x x_ x_ x - | x - - -" />
+            </label>
+            <span class="rhythm-custom-msg" id="rhythmTextMsg"></span>
+          </div>
+          <div class="rhythm-custom-tip">
+            <code>x</code> 一拍 ·
+            <code>x_</code> 半拍 ·
+            <code>x__</code> 四分之一 ·
+            <code>.</code> 附点 ·
+            <code>0</code> 休止 ·
+            <code>-</code> 延长一拍 ·
+            <code>|</code> 分小节 ·
+            <code>(x x x)</code> 三连音 ·
+            一小节固定 4 拍
+          </div>
+        </div>
+
         <div class="options-line">
           <label>速度
             <select id="rhythmBpm">
@@ -418,6 +440,7 @@
               <option value="2">含八分音符</option>
               <option value="3">十六分 / 附点</option>
               <option value="4">切分音</option>
+              <option value="0">我自己写</option>
             </select>
           </label>
           <label>长度
