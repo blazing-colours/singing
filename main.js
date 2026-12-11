@@ -89,9 +89,6 @@ function showMain() {
   if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show();
   mainWin.focus();
-  if (floatWin && !floatWin.isDestroyed()) {
-    floatWin.webContents.send("app:state", { mainVisible: true });
-  }
 }
 
 function showFloat() {
@@ -350,9 +347,6 @@ function createMainWindow() {
     if (!quitting) {
       e.preventDefault();
       mainWin.hide();
-      if (floatWin && !floatWin.isDestroyed()) {
-        floatWin.webContents.send("app:state", { mainVisible: false });
-      }
     }
   });
 
@@ -471,8 +465,6 @@ ipcMain.on("float:open-site", (e, url) => {
 });
 
 /* ---------------- 曲谱 IPC ---------------- */
-
-ipcMain.handle("scores:list", () => readScoreIndex());
 
 ipcMain.handle("scores:add", async (e, cat) => {
   if (!SCORE_CATS.includes(cat)) return null;

@@ -22,16 +22,21 @@ main.js                  主进程：窗口 / 托盘 / IPC / app:// 协议 / 局
 preload.js               仅暴露 window.desktop
 renderer/
   index.html  styles.css 主界面
-  app.js                 全部交互逻辑
+  app.js                 外壳：环境判断 / tab 切换 / 麦克风按钮 / 音准表 / 键盘
+  shared.js              跨模块共享：$ / 音频单例 / 麦克风状态 / 今日统计
   audio-engine.js        Tuner 采集 + Piano 合成
   pitch-worklet.js       AudioWorklet，YIN 音高检测
   theory.js              音名 / 频率 / 音分换算
+  sing.js                跟唱模唱
+  pitch.js               音高听写
+  interval.js            音程比较 / 听辨
+  scores.js              曲谱列表与大图查看
   rhythm.js              节奏谱渲染 + 音频调度 + 敲击判定
   melody-core.js         唱谱评测的纯逻辑：简谱解析 / 移调 / 对齐判定
   melody.js              唱谱评测的界面与录制
   float.html/js/css      桌面悬浮窗
 test/pitch-accuracy.mjs  音高检测精度自测
-test/melody-core.test.mjs 简谱解析、移调、时间窗判定自测
+test/melody-core.test.mjs 简谱解析、移调、试听时间轴自测
 test/melody-free.test.mjs 自由唱：切音、序列对齐、定调自测
 assets/icon.png          托盘 / 窗口图标
 assets/icon.ico          快捷方式 / 安装包图标
@@ -39,6 +44,9 @@ scores/                  曲谱数据（gitignore，运行时自动创建）
 dist/                    打包产物（gitignore）
 启动视唱练耳.cmd          启动脚本
 ```
+
+**模块之间不互相 import**，只认 `shared.js`。需要跨模块通知的（麦克风开关影响唱谱按钮）用
+`setMicListener()` 注册回调，避免 app.js 和各模块形成循环依赖。
 
 ## 架构
 

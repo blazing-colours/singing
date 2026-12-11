@@ -174,5 +174,35 @@ console.log("自由唱：一个音都没切出来");
   ok("报错而不是崩溃", !r.ok);
 }
 
+/* ---------- 这两条原来挂在旧的时间窗路径上，改到自由唱后仍然要守 ---------- */
+
+console.log("自由唱：六度这种大音程不能被八度折叠吃掉（回归）");
+{
+  // 1 → 6 是 9 个半音。若对音程做折叠会变成 -3，判定直接反掉
+  const score = parseJianpu("1 6");
+  const r = analyzeFree(sing([60, 69], { dur: 0.6, gap: 0.15 }), score);
+  ok("分析成功", r.ok, r.error || "");
+  eq("期望 9 个半音", r.intervalChecks[0].expectSemis, 9);
+  ok("唱的也是 9", Math.abs(r.intervalChecks[0].actualSemis - 9) < 0.1,
+    `实际 ${r.intervalChecks[0].actualSemis}`);
+  eq("判对", r.intervalChecks[0].ok, true);
+
+  // 差 6 个半音的「唱错」，在自由唱里不叫音程错：程序认为你没唱到 6，多唱了一个别的音。
+  // 这是设计使然 —— 序列对齐宁可判「漏唱」，也不把差太远的音硬配成音程错误。
+  const r2 = analyzeFree(sing([60, 63], { dur: 0.6, gap: 0.15 }), score);
+  eq("配不上的音不产生音程检查", r2.intervalChecks.length, 0);
+  ok("第 2 个音标为没唱", r2.segs[1].status === "empty", `实际 ${r2.segs[1].status}`);
+  eq("多唱一个音", r2.extraCount, 1);
+}
+
+console.log("自由唱：分析结果要能带着界面下标对回格子（回归）");
+{
+  const score = parseJianpu("1 0 2 3");     // 3 个可唱音，下标 0 / 2 / 3
+  const r = analyzeFree(sing([60, 62, 64]), score);
+  ok("分析成功", r.ok, r.error || "");
+  eq("每段带着界面下标", r.segs.map((x) => x.note.i), [0, 2, 3]);
+  eq("音程带着两端下标", [r.intervalChecks[0].fromIndex, r.intervalChecks[0].toIndex], [0, 2]);
+}
+
 console.log(`\n${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);

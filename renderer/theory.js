@@ -48,14 +48,6 @@ export function isBlackKey(pc) {
   return [1, 3, 6, 8, 10].includes(pc);
 }
 
-export function centsColor(cents) {
-  const a = Math.abs(cents);
-  if (a <= 10) return "perfect";
-  if (a <= 25) return "good";
-  if (a <= 45) return "off";
-  return "bad";
-}
-
 export function describeCents(cents) {
   const a = Math.abs(cents);
   if (a <= 5) return "很准";

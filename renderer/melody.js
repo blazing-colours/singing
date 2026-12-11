@@ -21,9 +21,7 @@ const MAX_REC_SEC = 120;   // 自由唱没有固定长度，防止忘记停止
 
 const $ = (id) => document.getElementById(id);
 
-/** 录制状态机 */
-const REC_IDLE = 0;
-const REC_LIVE = 2;    // 正在采集
+/** 录制只有「在录 / 没录」两态，不需要状态机 */
 
 export function initMelody({ piano, tuner, toast, getMicOn }) {
   const el = {
@@ -54,8 +52,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   let score = null;
   let shift = 0;
 
-  // 录制状态提前声明：doParse 会检查 recState，避免 TDZ
-  let recState = REC_IDLE;
+  // 提前声明：doParse 会检查它，避免 TDZ
+  let isRecording = false;
   let recTrack = [];           // { t, freq, clarity }
   let recStartAt = 0;          // performance.now()
   let recTimer = 0;            // 录制中刷新状态的 interval
@@ -105,7 +103,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   /* ================= 解析 ================= */
 
   function doParse() {
-    if (recState !== REC_IDLE) abortRecording();
+    if (isRecording) abortRecording();
     demoStop();
     demo = null;          // 旧时间轴作废，下次点试听按新谱子重建
 
@@ -233,7 +231,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   function refreshRecButton() {
     const micOn = getMicOn();
 
-    if (recState === REC_LIVE) {
+    if (isRecording) {
       el.rec.disabled = false;
       el.rec.textContent = "停止";
       el.rec.classList.add("recording");
@@ -254,7 +252,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   /** 试听按钮的三种状态：先听 / 暂停 / 继续 */
   function refreshListenButton() {
-    if (recState === REC_LIVE) {
+    if (isRecording) {
       el.listen.disabled = true;
       el.listen.textContent = "▶ 先听一遍";
       return;
@@ -274,7 +272,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   }
 
   function onRecPitch({ freq, clarity, gated }) {
-    if (recState !== REC_LIVE) return;
+    if (!isRecording) return;
     if (gated) return;
     const t = (performance.now() - recStartAt) / 1000;
     recTrack.push({ t, freq: freq && freq > 0 ? freq : 0, clarity });
@@ -346,7 +344,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   }
 
   function startRecording() {
-    if (!score || recState !== REC_IDLE) return;
+    if (!score || isRecording) return;
     if (!getMicOn()) {
       toast("先开启麦克风");
       return;
@@ -367,7 +365,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     // 不放预备拍、不定总时长：你唱多慢、中间停多久都行。
     // 音符是录完之后从音高曲线里切出来的，不靠时间轴推。
     recStartAt = performance.now();
-    recState = REC_LIVE;
+    isRecording = true;
     recUnsub = tuner.onPitch(onRecPitch);
     refreshRecButton();
     startMediaRecorder();
@@ -382,7 +380,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   function startLiveStatus() {
     clearInterval(recTimer);
     recTimer = setInterval(() => {
-      if (recState !== REC_LIVE) {
+      if (!isRecording) {
         clearInterval(recTimer);
         recTimer = 0;
         return;
@@ -396,13 +394,13 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   }
 
   function stopRecording() {
-    if (recState !== REC_LIVE) return;
+    if (!isRecording) return;
     finishRecording();
   }
 
   function finishRecording() {
     const recSec = (performance.now() - recStartAt) / 1000;
-    recState = REC_IDLE;
+    isRecording = false;
     stopCapture();
     clearInterval(recTimer);
     recTimer = 0;
@@ -435,7 +433,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   }
 
   function abortRecording() {
-    recState = REC_IDLE;
+    isRecording = false;
     stopCapture();
     clearInterval(recTimer);
     recTimer = 0;
@@ -620,7 +618,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   async function toggleDemo() {
     if (!score) return;
-    if (recState === REC_LIVE) {
+    if (isRecording) {
       toast("正在录音，先点「停止」");
       return;
     }
@@ -867,7 +865,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   });
 
   el.rec.addEventListener("click", () => {
-    if (recState === REC_LIVE) stopRecording();
+    if (isRecording) stopRecording();
     else startRecording();
   });
   el.listen.addEventListener("click", toggleDemo);
@@ -882,7 +880,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   el.notes.addEventListener("click", async (e) => {
     const cell = e.target.closest(".ml-note");
     if (!cell || cell.classList.contains("rest")) return;
-    if (recState !== REC_IDLE) return;
+    if (isRecording) return;
 
     const idx = Number(cell.dataset.i);
     if (playNoteAudio(idx)) {
@@ -916,7 +914,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   function onLeave() {
     // 录制中：中断。试听中：把正在响的音掐掉，别串到别的模组
-    if (recState !== REC_IDLE) abortRecording();
+    if (isRecording) abortRecording();
     demoStop();
   }
 

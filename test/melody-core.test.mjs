@@ -4,7 +4,7 @@
 
 import {
   parseJianpu, toAbsolute, scoreRange, suggestShift,
-  analyzeTake, keyLabelAfterShift, midiToLabel, median,
+  keyLabelAfterShift, midiToLabel, median,
   buildDemoEvents,
 } from "../renderer/melody-core.js";
 
@@ -143,159 +143,15 @@ console.log("键位与移调标签");
   eq("midiToLabel 71", midiToLabel(71), "B4");
 }
 
-/* ---------- 分析 ---------- */
+/* ---------- 索引 ---------- */
 
-console.log("分析：完全唱准");
-{
-  const s = parseJianpu("1 2 3 5", { baseOct: 4 });   // C4 D4 E4 G4
-  const spb = 0.5;
-  const track = [];
-  const targets = [60, 62, 64, 67];
-  targets.forEach((m, i) => {
-    const freq = 440 * Math.pow(2, (m - 69) / 12);
-    for (let t = i * spb; t < (i + 1) * spb; t += 0.02) {
-      track.push({ t, freq });
-    }
-  });
-
-  const r = analyzeTake(track, s, { shift: 0, spb });
-  ok("分析成功", r.ok);
-  eq("判定调偏移", r.shiftKey, 0);
-  eq("每音偏差", r.segs.map((x) => x.cents), [0, 0, 0, 0]);
-  eq("全绿", r.segs.every((x) => x.status === "good"), true);
-  eq("音程全对", r.summary.intervalOk, r.summary.intervalTotal);
-}
-
-console.log("分析：整体降 5 个半音");
-{
-  const s = parseJianpu("1 2 3 5", { baseOct: 4 });
-  const spb = 0.5;
-  const track = [];
-  [55, 57, 59, 62].forEach((m, i) => {
-    const freq = 440 * Math.pow(2, (m - 69) / 12);
-    for (let t = i * spb; t < (i + 1) * spb; t += 0.02) track.push({ t, freq });
-  });
-
-  const r = analyzeTake(track, s, { shift: 0, spb });
-  eq("识别出降 5 个半音", r.shiftKey, -5);
-  eq("移调后 1 落在 G3", r.keyLabel, "G3");
-  eq("这个调下每音都准", r.segs.map((x) => x.cents), [0, 0, 0, 0]);
-  eq("音程仍全对", r.summary.intervalOk, 4 - 1);
-}
-
-console.log("分析：中间一个音跑了");
-{
-  const s = parseJianpu("1 2 3", { baseOct: 4 });
-  const spb = 0.5;
-  const track = [];
-  // 第三个音故意唱高 60 音分
-  const ms = [60, 62, 64 + 0.6];
-  ms.forEach((m, i) => {
-    const freq = 440 * Math.pow(2, (m - 69) / 12);
-    for (let t = i * spb; t < (i + 1) * spb; t += 0.02) track.push({ t, freq });
-  });
-
-  const r = analyzeTake(track, s, { shift: 0, spb });
-  ok("第三音标红", r.segs[2].status === "bad", `cents=${r.segs[2].cents}`);
-  eq("第三音偏差约 60", Math.abs(r.segs[2].cents - 60) <= 2, true);
-  eq("第二→第三音程错", r.intervalChecks[1].ok, false);
-}
-
-console.log("分析：低八度演唱要能认出来");
-{
-  const s = parseJianpu("1 2 3", { baseOct: 4 });     // 60 62 64
-  const spb = 0.5;
-  const track = [];
-  [48, 50, 52].forEach((m, i) => {                     // 全部低一个八度
-    const freq = 440 * Math.pow(2, (m - 69) / 12);
-    for (let t = i * spb; t < (i + 1) * spb; t += 0.02) track.push({ t, freq });
-  });
-
-  const r = analyzeTake(track, s, { shift: 0, spb });
-  eq("整体偏移识别为 -12", r.shiftKey, -12);
-  eq("折回后不算跑调", r.segs.every((x) => Math.abs(x.cents) <= 25), true);
-}
-
-console.log("分析：气声段（无声帧）要跳过");
-{
-  const s = parseJianpu("1 2 3", { baseOct: 4 });
-  const spb = 0.5;
-  const track = [];
-  [60, 62, 64].forEach((m, i) => {
-    const freq = 440 * Math.pow(2, (m - 69) / 12);
-    for (let t = i * spb; t < (i + 1) * spb; t += 0.01) {
-      // 第二个音后半段没声音
-      track.push({ t, freq: i === 1 && t > 0.75 ? 0 : freq });
-    }
-  });
-
-  const r = analyzeTake(track, s, { shift: 0, spb });
-  ok("有帧被跳过但仍出结果", r.ok);
-  eq("第二个音仍判定", r.segs[1].status !== "empty", true);
-  eq("第二个音仍然准", r.segs[1].status, "good");
-}
-
-console.log("分析：大音程不能被八度折叠吃掉（回归）");
-{
-  // 1 → 6 是 9 个半音，如果对音程做折叠会变成 -3，判定反掉
-  const s = parseJianpu("1 6", { baseOct: 4 });        // C4 = 60, A4 = 69
-  const spb = 0.5;
-  const track = [];
-  [60, 69].forEach((m, i) => {
-    const freq = 440 * Math.pow(2, (m - 69) / 12);
-    for (let t = i * spb; t < (i + 1) * spb; t += 0.01) track.push({ t, freq });
-  });
-  const r = analyzeTake(track, s, { shift: 0, spb });
-  eq("六度音程期望 9 半音", r.intervalChecks[0].expectSemis, 9);
-  eq("唱出来的也是 9", r.intervalChecks[0].actualSemis, 9);
-  eq("判对", r.intervalChecks[0].ok, true);
-
-  // 真唱错：该跳 9 个半音只跳了 3 个
-  const track2 = [];
-  [60, 63].forEach((m, i) => {
-    const freq = 440 * Math.pow(2, (m - 69) / 12);
-    for (let t = i * spb; t < (i + 1) * spb; t += 0.01) track2.push({ t, freq });
-  });
-  const r2 = analyzeTake(track2, s, { shift: 0, spb });
-  eq("跳少了要判错", r2.intervalChecks[0].ok, false);
-  eq("差 6 个半音", r2.intervalChecks[0].diffSemis, -6);
-}
-
-console.log("解析：调号不在第一行也能认（回归）");
-{
-  const s = parseJianpu("\n1=G\n1 2 3");
-  eq("跳过空行仍认出 1=G", s.keyName, "G");
-  eq("MIDI", s.notes.map((n) => n.midi), [67, 69, 71]);
-
-  const s2 = parseJianpu("1 2\n1=G\n3");
-  eq("音符后面再写调号不算数", s2.keyName, "C");
-}
-
-console.log("索引：音符位置要能从分析结果对回界面（回归）");
+console.log("索引：解析结果带着界面下标（回归）");
 {
   const s = parseJianpu("1 0 2 3");
   eq("下标连续", s.notes.map((n) => n.i), [0, 1, 2, 3]);
   eq("toAbsolute 用同一套下标", toAbsolute(s).map((n) => n.i), [0, 1, 2, 3]);
-
-  const spb = 0.5;
-  const track = [];
-  // 只有三个可唱音（0/2/3 号），全部唱准
-  [60, 62, 64].forEach((m, k) => {
-    const freq = 440 * Math.pow(2, (m - 69) / 12);
-    const start = [0, 2, 3][k];
-    for (let t = start * spb; t < (start + 1) * spb; t += 0.01) track.push({ t, freq });
-  });
-  const r = analyzeTake(track, s, { shift: 0, spb });
-  eq("分析结果带着界面下标", r.segs.map((x) => x.note.i), [0, 2, 3]);
-  eq("音程带着两端下标", [r.intervalChecks[0].fromIndex, r.intervalChecks[0].toIndex], [0, 2]);
 }
 
-console.log("分析：录音太短要报错");
-{
-  const s = parseJianpu("1 2");
-  const r = analyzeTake([{ t: 0, freq: 260 }], s, { spb: 0.5 });
-  eq("太短返回失败", r.ok, false);
-}
 
 console.log("工具函数");
 {

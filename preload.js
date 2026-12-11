@@ -11,12 +11,6 @@ contextBridge.exposeInMainWorld("desktop", {
     return () => ipcRenderer.removeListener("pitch:data", h);
   },
 
-  onAppState: (cb) => {
-    const h = (_e, data) => cb(data);
-    ipcRenderer.on("app:state", h);
-    return () => ipcRenderer.removeListener("app:state", h);
-  },
-
   toggleFloat: () => ipcRenderer.send("float:toggle"),
   showApp: () => ipcRenderer.send("app:show"),
   minimizeMain: () => ipcRenderer.send("app:minimize-main"),
