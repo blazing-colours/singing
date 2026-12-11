@@ -1073,6 +1073,210 @@ select:disabled { opacity: .38; cursor: not-allowed; }
   user-select: none;
 }
 
+/* ---------------- 唱谱评测 ---------------- */
+
+#tab-melody.active { grid-template-columns: 1fr; }
+
+.ml-block {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 2px;
+}
+.ml-block:first-of-type { border-top: none; padding-top: 0; }
+
+.ml-block-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+.ml-block-head h3 { margin: 0; }
+.ml-block-head .hint { font-size: 11.5px; }
+
+.ml-help {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+.ml-help-grid {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 7px 14px;
+  align-items: baseline;
+  font-size: 12.5px;
+}
+.ml-help-grid code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  background: var(--raise);
+  color: #cddaff;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ml-help-grid span { color: var(--dim); }
+
+.ml-text {
+  width: 100%;
+  resize: vertical;
+  min-height: 56px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 14px;
+  line-height: 1.7;
+  padding: 10px 12px;
+  outline: none;
+}
+.ml-text:focus { border-color: var(--accent-dim); }
+.ml-text::placeholder { color: var(--dim-2); }
+
+.ml-actions { justify-content: flex-start; margin: 8px 0 0; }
+
+.ml-msg { font-size: 12px; color: var(--dim); }
+.ml-msg.bad { color: var(--bad); }
+.ml-msg.good { color: var(--good); }
+
+.ml-tune-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.ml-tune-row:last-child { margin-bottom: 0; }
+.ml-k { font-size: 12px; color: var(--dim); }
+.ml-tune-row b { font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.ml-slider { flex: 1; min-width: 160px; accent-color: var(--accent); }
+
+.ml-sel {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  outline: none;
+}
+.ml-sel:focus { border-color: var(--accent-dim); }
+
+.ml-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+
+.ml-note {
+  min-width: 46px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  border-radius: 9px;
+  padding: 5px 7px 4px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+.ml-note:hover { border-color: var(--accent-dim); background: var(--raise); }
+.ml-note.rest { opacity: .45; cursor: default; }
+.ml-note.active { border-color: var(--accent); background: var(--accent-dim); }
+
+.ml-note-deg { font-size: 14.5px; font-weight: 600; line-height: 1.2; }
+.ml-note-name { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.ml-note.rest .ml-note-name { font-size: 11px; }
+
+.ml-note.good { border-color: rgba(53, 208, 138, .5); }
+.ml-note.warn { border-color: rgba(245, 181, 68, .55); }
+.ml-note.bad { border-color: rgba(255, 93, 93, .6); }
+.ml-note.empty { opacity: .35; }
+
+.ml-note-cents {
+  font-size: 11px;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.ml-note.good .ml-note-cents { color: var(--good); }
+.ml-note.warn .ml-note-cents { color: var(--warn); }
+.ml-note.bad .ml-note-cents { color: var(--bad); }
+
+.ml-bpm { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+.ml-bpm input {
+  width: 60px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12.5px;
+  padding: 5px 8px;
+  text-align: center;
+  outline: none;
+}
+
+.ml-rec-hint { font-size: 12px; color: var(--dim-2); margin-top: 8px; }
+.ml-rec-hint.live { color: var(--good); }
+.ml-rec-hint.rec { color: var(--bad); }
+
+.ml-progress {
+  height: 4px;
+  background: var(--panel-2);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 10px;
+}
+.ml-progress-bar {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width .08s linear;
+}
+
+.ml-report { display: flex; flex-direction: column; gap: 10px; }
+
+.ml-verdict {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ml-verdict-key { font-size: 26px; font-weight: 600; letter-spacing: .5px; }
+.ml-verdict-sub { font-size: 12.5px; color: var(--dim); }
+
+.ml-stat-row {
+  display: flex;
+  gap: 22px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.ml-stat-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+.ml-issues { display: flex; flex-direction: column; gap: 6px; }
+.ml-issue {
+  font-size: 12.5px;
+  color: var(--dim);
+  line-height: 1.6;
+  padding-left: 12px;
+  position: relative;
+}
+.ml-issue::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.ml-issue.bad::before { background: var(--bad); }
+.ml-issue b { color: var(--text); font-weight: 500; }
+
 /* ---------------- 手机端 ---------------- */
 
 body.mobile .titlebar { padding: 0 12px; gap: 8px; }

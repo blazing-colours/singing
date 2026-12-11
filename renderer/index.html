@@ -33,6 +33,9 @@
     <button class="nav-item" data-tab="sing">
       <span class="ni-icon">♪</span><span>跟唱模唱</span>
     </button>
+    <button class="nav-item" data-tab="melody">
+      <span class="ni-icon">♬</span><span>唱谱评测</span>
+    </button>
     <button class="nav-item" data-tab="pitch">
       <span class="ni-icon">?</span><span>音高听写</span>
     </button>
@@ -174,7 +177,99 @@
       </div>
     </section>
 
-    <!-- ============ 音高听写 ============ -->
+    <!-- ============ 唱谱评测 ============ -->
+    <section class="tab" id="tab-melody">
+      <div class="panel wide">
+        <div class="panel-head">
+          <h2>唱谱评测</h2>
+          <p class="hint">唱不上去就降调。程序会算出你实际唱的是哪个调，再逐个音告诉你偏了多少。</p>
+        </div>
+
+        <div class="ml-block">
+          <div class="ml-block-head">
+            <h3>① 谱子</h3>
+            <button class="btn sm ghost" id="btnMlHelp">? 写法</button>
+          </div>
+
+          <div class="ml-help" id="mlHelp" hidden>
+            <div class="ml-help-grid">
+              <code>1 2 3 5</code><span>do re mi sol</span>
+              <code>1'</code><code>1,</code><span>高八度 / 低八度，可叠加</span>
+              <code>#4</code><code>b7</code><span>升 / 降</span>
+              <code>-</code><span>延长一拍，写在音后面</span>
+              <code>1_</code><code>1__</code><span>半拍 / 四分之一拍</span>
+              <code>1.</code><span>附点，一拍半</span>
+              <code>0</code><span>休止</span>
+              <code>|</code><span>小节线，只为好看</span>
+              <code>1=G</code><span>写在第一行，指定调</span>
+            </div>
+          </div>
+
+          <textarea id="mlText" class="ml-text" rows="3" spellcheck="false" placeholder="1 2 3 5 | 6 5 3 - | 2 3 5 3 | 2 - - -"></textarea>
+
+          <div class="actions ml-actions">
+            <button class="btn primary" id="btnMlParse">解析</button>
+            <button class="btn ghost" id="btnMlDemo">填示例</button>
+            <span class="ml-msg" id="mlMsg"></span>
+          </div>
+        </div>
+
+        <div class="ml-block" id="mlTuneBlock" hidden>
+          <div class="ml-block-head"><h3>② 调</h3><span class="hint" id="mlTuneHint"></span></div>
+
+          <div class="ml-tune-row">
+            <span class="ml-k">原谱音域</span>
+            <b id="mlOrigRange">--</b>
+            <span class="ml-k">1 =</span>
+            <b id="mlKeyNow">--</b>
+          </div>
+
+          <div class="ml-tune-row">
+            <span class="ml-k">移调</span>
+            <input type="range" id="mlShift" class="ml-slider" min="-24" max="24" step="1" value="0" />
+            <b id="mlShiftVal">0</b>
+            <span class="ml-k">个半音</span>
+          </div>
+
+          <div class="ml-tune-row">
+            <span class="ml-k">我的音域</span>
+            <select id="mlLow" class="ml-sel"></select>
+            <span class="ml-k">~</span>
+            <select id="mlHigh" class="ml-sel"></select>
+            <button class="btn sm" id="btnMlSuggest">按音域推荐</button>
+            <span class="ml-msg" id="mlRangeMsg"></span>
+          </div>
+        </div>
+
+        <div class="ml-block" id="mlPreviewBlock" hidden>
+          <div class="ml-block-head">
+            <h3>③ 移调后</h3>
+            <span class="hint">点任意一个音可以听它</span>
+          </div>
+          <div class="ml-notes" id="mlNotes"></div>
+        </div>
+
+        <div class="ml-block" id="mlRecBlock" hidden>
+          <div class="ml-block-head"><h3>④ 唱</h3></div>
+          <div class="actions ml-actions">
+            <button class="btn ghost" id="btnMlListen">▶ 先听一遍</button>
+            <button class="btn primary" id="btnMlRec" disabled>开始录制</button>
+            <label class="ml-bpm">速度
+              <input type="number" id="mlBpm" value="80" min="40" max="160" step="5" />
+              BPM
+            </label>
+          </div>
+          <div class="ml-rec-hint" id="mlRecHint">先开启麦克风</div>
+          <div class="ml-progress"><div class="ml-progress-bar" id="mlProgressBar"></div></div>
+        </div>
+
+        <div class="ml-block" id="mlReportBlock" hidden>
+          <div class="ml-block-head"><h3>⑤ 结果</h3></div>
+          <div class="ml-report" id="mlReport"></div>
+        </div>
+      </div>
+    </section>
+
     <section class="tab" id="tab-pitch">
       <div class="panel wide">
         <div class="panel-head">

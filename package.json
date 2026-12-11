@@ -9,6 +9,7 @@
   "scripts": {
     "start": "electron .",
     "test:pitch": "node test/pitch-accuracy.mjs",
+    "test:melody": "node test/melody-core.test.mjs",
     "dist": "electron-builder --win"
   },
   "devDependencies": {

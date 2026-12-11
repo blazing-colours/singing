@@ -4,6 +4,7 @@ import {
 } from "./theory.js";
 import { Tuner, Piano } from "./audio-engine.js";
 import { initRhythm } from "./rhythm.js";
+import { initMelody } from "./melody.js";
 
 /* ================= 环境 / 基础 ================= */
 
@@ -12,6 +13,7 @@ if (!isDesktop) {
   document.body.classList.add("mobile");
   document.querySelector('.nav-item[data-tab="tuner"]').style.display = "none";
   document.querySelector('.nav-item[data-tab="sing"]').style.display = "none";
+  document.querySelector('.nav-item[data-tab="melody"]').style.display = "none";
   document.getElementById("btnFloat").style.display = "none";
   document.getElementById("btnScoreAdd").style.display = "none";
   document.getElementById("btnScoreFolder").style.display = "none";
@@ -23,9 +25,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+// 麦克风状态要在各模块初始化之前就位：melody 初始化时会读它
+let micOn = false;
+
 const tuner = new Tuner();
 const piano = new Piano(tuner);
 const rhythm = initRhythm({ getCtx: () => tuner.ensureContext(), record });
+const melody = initMelody({ piano, tuner, toast, getMicOn: () => micOn, ensureMic: () => ensureMic() });
 
 let toastTimer = null;
 function toast(msg) {
@@ -92,18 +98,18 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
 
     // 离开节奏页就停掉声音，别在后台一直响
     if (prev === "rhythm" && btn.dataset.tab !== "rhythm") rhythm.onLeave();
+    if (prev === "melody" && btn.dataset.tab !== "melody") melody.onLeave();
 
     // 切过去还没有题目，自动出一题，省一次点击
     if (btn.dataset.tab === "interval" && !intQuiz.data) newIntervalQuestion();
     if (btn.dataset.tab === "tuner" || btn.dataset.tab === "sing") fitCanvas();
     if (btn.dataset.tab === "rhythm") rhythm.onEnter();
+    if (btn.dataset.tab === "melody") melody.onEnter();
     if (btn.dataset.tab === "scores") loadScores();
   });
 });
 
 /* ================= 麦克风 ================= */
-
-let micOn = false;
 
 function updateMicBadge() {
   const b = $("#micBadge");
@@ -114,6 +120,7 @@ function updateMicBadge() {
     b.textContent = "麦克风未开启";
     b.classList.remove("live");
   }
+  melody.onMicChange(micOn);
 }
 
 async function ensureMic() {
