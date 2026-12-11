@@ -5,6 +5,7 @@
 import {
   parseJianpu, toAbsolute, scoreRange, suggestShift,
   analyzeTake, keyLabelAfterShift, midiToLabel, median,
+  buildDemoEvents,
 } from "../renderer/melody-core.js";
 
 let pass = 0;
@@ -301,6 +302,58 @@ console.log("工具函数");
   eq("median 奇数", median([3, 1, 2]), 2);
   eq("median 偶数", median([4, 1, 3, 2]), 2.5);
   eq("median 空", median([]), 0);
+}
+
+/* ---------- 示范播放时间轴（先听一遍 / 暂停续播） ---------- */
+
+console.log("试听：时间轴要跟拍数和速度对上");
+{
+  const s = parseJianpu("1 2 3 4");
+  const { events, total } = buildDemoEvents(s, { bpm: 60, shift: 0 });
+  eq("事件数", events.length, 4);
+  // 60 BPM = 每拍 1 秒；每音留 8% 的缝，所以单个音 0.92 秒
+  eq("第 1 个音起点", events[0].t0, 0);
+  eq("第 2 个音起点", events[1].t0, 1);
+  eq("第 4 个音起点", events[3].t0, 3);
+  ok("单音时长留了缝", Math.abs(events[0].dur - 0.92) < 1e-9, `实际 ${events[0].dur}`);
+  ok("总长覆盖到最后一个音", Math.abs(total - 3.92) < 1e-9, `实际 ${total}`);
+  eq("midi 序列", events.map((e) => e.midi), [60, 62, 64, 65]);
+}
+
+console.log("试听：速度翻倍，时间轴减半");
+{
+  const s = parseJianpu("1 2 3 4");
+  const slow = buildDemoEvents(s, { bpm: 60 });
+  const fast = buildDemoEvents(s, { bpm: 120 });
+  ok("总长减半", Math.abs(fast.total * 2 - slow.total) < 1e-9);
+  eq("第 3 个音起点", fast.events[2].t0, 1);
+}
+
+console.log("试听：减时线、延长线、休止符");
+{
+  const s = parseJianpu("1_ 2 - 0 3");
+  const { events } = buildDemoEvents(s, { bpm: 60 });
+  // 1_ 半拍、2 - 两拍、0 一拍、3 一拍
+  eq("休止不出声，只剩三个音", events.length, 3);
+  eq("半拍音起点", events[1].t0, 0.5);
+  eq("延长音起点", events[1].t0, 0.5);
+  ok("两拍音时长翻倍", Math.abs(events[1].dur - 1.84) < 1e-9, `实际 ${events[1].dur}`);
+  eq("休止符之后的音不挤到前面", events[2].t0, 3.5);
+}
+
+console.log("试听：移调要落到实际音高");
+{
+  const s = parseJianpu("1 2 3");
+  eq("降 5 个半音", buildDemoEvents(s, { shift: -5 }).events.map((e) => e.midi), [55, 57, 59]);
+  eq("谱子本身不动", buildDemoEvents(s, { shift: 0 }).events.map((e) => e.midi), [60, 62, 64]);
+}
+
+console.log("试听：连着的同音要留缝，不能粘成一片");
+{
+  const s = parseJianpu("1 1 1");
+  const { events } = buildDemoEvents(s, { bpm: 60 });
+  ok("每个音的时长短于它的间隔",
+    events.every((e) => e.dur < 1), events.map((e) => e.dur).join(","));
 }
 
 /* ---------- 汇总 ---------- */

@@ -129,16 +129,20 @@ export class Piano {
   }
 
   /**
+   * 在 ctx 时间轴上的绝对时刻发声（同步，要求 ctx 已就绪）。
+   *
+   * 和 tone() 音色完全一致，区别是把节点句柄还给调用方 —— 试听要能暂停，
+   * 就得在音还没播完时把这些 osc 停掉，而 tone() 是一次性排程、不回收句柄的。
+   *
    * @param {number} midi
+   * @param {number} at ctx 绝对时间
    * @param {number} dur 秒
-   * @param {number} delay 相对当前时间的延迟
-   * @returns {number} 结束时间戳（ctx 时间）
+   * @returns {{oscs:Array<{osc:OscillatorNode, gain:GainNode}>, master:GainNode, at:number, end:number}|null}
    */
-  async tone(midi, dur = 1.4, delay = 0) {
-    const ctx = await this.ready();
-    if (ctx.state === "suspended") await ctx.resume();
+  voiceAt(midi, at, dur = 1.4) {
+    const ctx = this.ctx;
+    if (!ctx) return null;
 
-    const t0 = ctx.currentTime + delay;
     const freq = midiToFreq(midi);
 
     const partials = [
@@ -153,6 +157,7 @@ export class Piano {
     master.gain.value = 0.34;
     master.connect(ctx.destination);
 
+    const oscs = [];
     for (const p of partials) {
       const osc = ctx.createOscillator();
       osc.type = "sine";
@@ -161,20 +166,38 @@ export class Piano {
       const g = ctx.createGain();
       const decay = dur * p.decay;
 
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(p.gain, t0 + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(p.gain, at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
 
       osc.connect(g);
       g.connect(master);
-      osc.start(t0);
-      osc.stop(t0 + decay + 0.05);
+      osc.start(at);
+      osc.stop(at + decay + 0.05);
+      oscs.push({ osc, gain: g });
     }
 
     // 播放期间 + 混响尾巴，屏蔽麦克风
-    this.tuner.gate(delay + dur + 0.35);
+    if (this.tuner) {
+      const lead = Math.max(0, at - ctx.currentTime);
+      this.tuner.gate(lead + dur + 0.35);
+    }
 
-    return t0 + dur;
+    return { oscs, master, at, end: at + dur };
+  }
+
+  /**
+   * @param {number} midi
+   * @param {number} dur 秒
+   * @param {number} delay 相对当前时间的延迟
+   * @returns {number} 结束时间戳（ctx 时间）
+   */
+  async tone(midi, dur = 1.4, delay = 0) {
+    const ctx = await this.ready();
+    if (ctx.state === "suspended") await ctx.resume();
+
+    const h = this.voiceAt(midi, ctx.currentTime + delay, dur);
+    return h ? h.end : ctx.currentTime + delay + dur;
   }
 
   async sequence(midis, gap = 0.85, dur = 1.0) {

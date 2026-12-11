@@ -6,6 +6,7 @@
 import {
   parseJianpu, toAbsolute, scoreRange, suggestShift,
   keyLabelAfterShift, midiToLabel, analyzeFree, segmentTrack,
+  buildDemoEvents,
 } from "./melody-core.js";
 
 const RANGE_LOW = 36;    // C2
@@ -55,20 +56,20 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   // 录制状态提前声明：doParse 会检查 recState，避免 TDZ
   let recState = REC_IDLE;
-  let recToken = 0;            // 每次开始/中断自增，用来打断旧的 await
   let recTrack = [];           // { t, freq, clarity }
   let recStartAt = 0;          // performance.now()
   let recTimer = 0;            // 录制中刷新状态的 interval
   let recUnsub = null;
-  let recRaf = 0;
-  let clickNodes = [];
   let recorder = null;
   let recChunks = [];
   let lastAudio = null;        // { url, offset }
   let lastResult = null;       // 上一次 analyzeFree 的结果，回放要用里面的 at
-  let lastHighlight = -1;
   let audioEl = null;
   let audioStopTimer = 0;
+
+  // 示范播放的会话。暂停不靠 AudioContext.suspend()（那会把麦克风一起冻住），
+  // 而是记住播到第几秒、停掉已排程的 osc，续播时从 seek 重新排。
+  let demo = null;             // { key, events, total, seek, playing, startedAt, nodes, raf, lastHi }
 
   /* ================= 音域下拉 ================= */
 
@@ -105,6 +106,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   function doParse() {
     if (recState !== REC_IDLE) abortRecording();
+    demoStop();
+    demo = null;          // 旧时间轴作废，下次点试听按新谱子重建
 
     const parsed = parseJianpu(el.text.value);
 
@@ -241,37 +244,33 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     el.rec.textContent = "开始唱";
     el.rec.classList.remove("recording");
     el.rec.disabled = !(micOn && score);
-    el.listen.disabled = !score;
+    refreshListenButton();
 
     if (!micOn) el.recHint.textContent = "先开启麦克风（标题栏那个按钮）";
     else if (!score) el.recHint.textContent = "先解析谱子";
-    else el.recHint.textContent = "点「开始唱」，照谱唱，唱完点「停止」";
+    else el.recHint.textContent = "先听一遍，再点「开始唱」；唱完点「停止」";
     el.recHint.className = "ml-rec-hint";
   }
 
-  function killClicks() {
-    for (const c of clickNodes) {
-      try {
-        c.g.disconnect();
-        c.osc.stop();
-      } catch {
-        /* 已播完 */
-      }
+  /** 试听按钮的三种状态：先听 / 暂停 / 继续 */
+  function refreshListenButton() {
+    if (recState === REC_LIVE) {
+      el.listen.disabled = true;
+      el.listen.textContent = "▶ 先听一遍";
+      return;
     }
-    clickNodes = [];
-  }
 
-  /** 可被 recToken 打断的等待 */
-  async function wait(ms) {
-    const token = recToken;
-    const step = 40;
-    let left = ms;
-    while (left > 0 && token === recToken) {
-      const d = Math.min(step, left);
-      await new Promise((r) => setTimeout(r, d));
-      left -= d;
+    el.listen.disabled = !score;
+
+    if (!demo || !demo.events.length) {
+      el.listen.textContent = "▶ 先听一遍";
+    } else if (demo.playing) {
+      el.listen.textContent = "❚❚ 暂停";
+    } else if (demo.seek > 0.05 && demo.seek < demo.total - 0.05) {
+      el.listen.textContent = "▶ 继续";
+    } else {
+      el.listen.textContent = "▶ 先听一遍";
     }
-    return token === recToken;
   }
 
   function onRecPitch({ freq, clarity, gated }) {
@@ -279,19 +278,6 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     if (gated) return;
     const t = (performance.now() - recStartAt) / 1000;
     recTrack.push({ t, freq: freq && freq > 0 ? freq : 0, clarity });
-  }
-
-  function animateProgress(durMs) {
-    const token = recToken;
-    const t0 = performance.now();
-    el.progressBar.style.width = "0%";
-    const step = () => {
-      if (token !== recToken) return;
-      const p = Math.min(1, (performance.now() - t0) / durMs);
-      el.progressBar.style.width = (p * 100).toFixed(1) + "%";
-      if (p < 1) recRaf = requestAnimationFrame(step);
-    };
-    step();
   }
 
   function startMediaRecorder() {
@@ -371,8 +357,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     recTrack = [];
     lastResult = null;
     dropLastAudio();
-    lastHighlight = -1;
-    killClicks();
+    // 开唱就闭嘴：示范音还在响的话会把你的音高一起录进去
+    demoStop();
 
     // 放不下就先把输入区和定调区收起来，录制时一屏能看见谱子 + 按钮
     el.textBlock.hidden = true;
@@ -381,7 +367,6 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     // 不放预备拍、不定总时长：你唱多慢、中间停多久都行。
     // 音符是录完之后从音高曲线里切出来的，不靠时间轴推。
     recStartAt = performance.now();
-    recToken++;
     recState = REC_LIVE;
     recUnsub = tuner.onPitch(onRecPitch);
     refreshRecButton();
@@ -418,7 +403,6 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   function finishRecording() {
     const recSec = (performance.now() - recStartAt) / 1000;
     recState = REC_IDLE;
-    recToken++;
     stopCapture();
     clearInterval(recTimer);
     recTimer = 0;
@@ -451,7 +435,6 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   }
 
   function abortRecording() {
-    recToken++;
     recState = REC_IDLE;
     stopCapture();
     clearInterval(recTimer);
@@ -468,50 +451,191 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
       recUnsub();
       recUnsub = null;
     }
-    cancelAnimationFrame(recRaf);
-    killClicks();
-    if (lastHighlight >= 0) cellOf(lastHighlight)?.classList.remove("active");
-    lastHighlight = -1;
+    demoClearHighlight();
 
     // 录制结束，把收起的两块放回来
     el.textBlock.hidden = false;
     el.tuneBlock.hidden = !score;
   }
 
-  /* ================= 参考旋律 ================= */
+  /* ================= 参考旋律（可暂停） ================= */
 
-  async function listenOnce() {
-    if (!score || recState !== REC_IDLE) return;
+  // 暂停为什么不用 ctx.suspend()：
+  // 麦克风和发声共用同一个 AudioContext，suspend 会把拾音一起冻住，
+  // 恢复时音高帧的时间戳就跟实际对不上了。所以这里自己管播放位置。
 
-    const spb = 60 / readBpm();
-    await piano.ready();
+  function demoKey() {
+    return `${score?.totalBeats}|${score?.notes.length}|${shift}|${readBpm()}`;
+  }
 
-    el.listen.disabled = true;
-    el.recHint.textContent = "播放参考旋律…";
-    el.recHint.className = "ml-rec-hint";
+  function demoBuild() {
+    const { events, total } = buildDemoEvents(score, { bpm: readBpm(), shift });
+    return {
+      key: demoKey(), events, total,
+      seek: 0, playing: false, startedAt: 0,
+      nodes: [], raf: 0, lastHi: -1,
+    };
+  }
 
-    clearPaint();
-    recToken++;
-    const token = recToken;
+  /** 停掉已经排进 AudioContext 里的音 */
+  function demoKillNodes() {
+    if (!demo) return;
+    for (const h of demo.nodes) {
+      for (const { osc } of h.oscs) {
+        try {
+          osc.stop();
+        } catch {
+          /* 本来就停了 */
+        }
+      }
+      try {
+        h.master.disconnect();
+      } catch {
+        /* 已断开 */
+      }
+    }
+    demo.nodes = [];
+  }
 
-    let end = 0;
-    const LEAD = 0.12;
-    for (const n of score.notes) {
-      if (n.rest) continue;
-      const dur = Math.max(0.3, n.beats * spb * 0.92);
-      // delay 用固定值，不用 at - ctx.currentTime：循环里 currentTime 每次都在变，
-      // 累加下来整条旋律会往后漂
-      piano.tone(n.midi + shift, dur, LEAD + n.start * spb);
-      end = Math.max(end, LEAD + n.start * spb + dur);
+  function demoClearHighlight() {
+    for (const c of el.notes.querySelectorAll(".ml-note.active")) c.classList.remove("active");
+    if (demo) demo.lastHi = -1;
+  }
+
+  /** 彻底回到未播放状态（开唱、换谱、离开本页时用） */
+  function demoStop() {
+    if (!demo) return;
+    demo.playing = false;
+    demoKillNodes();
+    cancelAnimationFrame(demo.raf);
+    demo.raf = 0;
+    demo.seek = 0;
+    demoClearHighlight();
+    el.progressBar.style.width = "0%";
+    refreshListenButton();
+  }
+
+  async function demoStart(fromSec) {
+    if (!demo || !demo.events.length) return;
+
+    let ctx;
+    try {
+      ctx = await piano.ready();
+    } catch {
+      toast("发声失败，先点一下页面再试");
+      return;
+    }
+    if (!demo) return;
+
+    demoKillNodes();
+    demo.seek = Math.max(0, Math.min(demo.total, fromSec));
+
+    // 留 60ms 余量：排程贴着当前时刻，第一拍容易被丢成爆音
+    const AT = ctx.currentTime + 0.06;
+    demo.startedAt = AT;
+    demo.playing = true;
+    demoClearHighlight();
+
+    for (const ev of demo.events) {
+      const evEnd = ev.t0 + ev.dur;
+      if (evEnd <= demo.seek + 0.01) continue;   // 这一段已经过去了
+
+      // 暂停在音中间就只放后半截，别整段重来
+      const musicStart = Math.max(ev.t0, demo.seek);
+      const dur = evEnd - musicStart;
+      if (dur < 0.06) continue;
+
+      const h = piano.voiceAt(ev.midi, AT + (musicStart - demo.seek), dur);
+      if (h) demo.nodes.push(h);
     }
 
-    const totalMs = (end + 0.25) * 1000;
-    animateProgress(totalMs);
-    if (!(await wait(totalMs)) || token !== recToken) return;
+    el.recHint.textContent = "正在播放参考旋律，可以随时暂停";
+    el.recHint.className = "ml-rec-hint live";
+    refreshListenButton();
 
-    el.recHint.textContent = "听完了，点「开始唱」，照谱慢慢唱";
+    cancelAnimationFrame(demo.raf);
+    demo.raf = requestAnimationFrame(demoTick);
+  }
+
+  function demoTick() {
+    if (!demo || !demo.playing) return;
+    const ctx = piano.ctx;
+    if (!ctx) return;
+
+    const now = demo.seek + (ctx.currentTime - demo.startedAt);
+    const p = demo.total > 0 ? Math.min(1, now / demo.total) : 1;
+    el.progressBar.style.width = (p * 100).toFixed(1) + "%";
+
+    // 谱面上的格子跟着亮，听的时候知道走到哪了
+    let hi = -1;
+    for (const ev of demo.events) {
+      if (now >= ev.t0 && now < ev.t0 + ev.dur) {
+        hi = ev.i;
+        break;
+      }
+    }
+    if (hi !== demo.lastHi) {
+      for (const c of el.notes.querySelectorAll(".ml-note.active")) c.classList.remove("active");
+      if (hi >= 0) cellOf(hi)?.classList.add("active");
+      demo.lastHi = hi;
+    }
+
+    if (now >= demo.total) {
+      demoFinish();
+      return;
+    }
+    demo.raf = requestAnimationFrame(demoTick);
+  }
+
+  function demoPause() {
+    if (!demo || !demo.playing) return;
+    const ctx = piano.ctx;
+    if (ctx) demo.seek = Math.min(demo.total, demo.seek + (ctx.currentTime - demo.startedAt));
+    demo.playing = false;
+    demoKillNodes();
+    cancelAnimationFrame(demo.raf);
+    demo.raf = 0;
+    demoClearHighlight();
+
+    el.recHint.textContent =
+      `暂停在 ${demo.seek.toFixed(1)} / ${demo.total.toFixed(1)} 秒，点「继续」接着听`;
     el.recHint.className = "ml-rec-hint";
-    refreshRecButton();
+    refreshListenButton();
+  }
+
+  function demoFinish() {
+    if (!demo) return;
+    demo.playing = false;
+    demoKillNodes();
+    cancelAnimationFrame(demo.raf);
+    demo.raf = 0;
+    demo.seek = demo.total;
+    demoClearHighlight();
+    el.progressBar.style.width = "100%";
+
+    el.recHint.textContent = "听完了。点「开始唱」，照谱慢慢唱，唱完点「停止」";
+    el.recHint.className = "ml-rec-hint";
+    refreshListenButton();
+  }
+
+  async function toggleDemo() {
+    if (!score) return;
+    if (recState === REC_LIVE) {
+      toast("正在录音，先点「停止」");
+      return;
+    }
+
+    // 谱子、移调、速度任一变了，旧时间轴就作废
+    if (!demo || demo.key !== demoKey()) demo = demoBuild();
+
+    if (demo.playing) {
+      demoPause();
+      return;
+    }
+
+    // 播完了再点，就是从头上重新听一遍
+    if (demo.total > 0 && demo.seek >= demo.total - 0.05) demo.seek = 0;
+    await demoStart(demo.seek);
   }
 
   /* ================= 回放 ================= */
@@ -720,6 +844,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   el.shift.addEventListener("input", () => {
     shift = Number(el.shift.value);
+    demoStop();
     renderTune();
     renderPreview();
     clearPaint();
@@ -734,6 +859,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     if (!score) return;
     shift = suggestShift(score, Number(el.low.value), Number(el.high.value));
     el.shift.value = String(shift);
+    demoStop();
     renderTune();
     renderPreview();
     clearPaint();
@@ -744,10 +870,12 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     if (recState === REC_LIVE) stopRecording();
     else startRecording();
   });
-  el.listen.addEventListener("click", listenOnce);
+  el.listen.addEventListener("click", toggleDemo);
 
   el.bpm.addEventListener("change", () => {
     el.bpm.value = String(readBpm());
+    // 速度变了，时间轴要重排；正听着就停下，别让新旧两版混在一起
+    demoStop();
   });
 
   // 点音符：有录音就回放你唱的那段，没有就放参考音
@@ -787,9 +915,9 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   }
 
   function onLeave() {
-    // 录制中：中断。只在试听：recToken 自增就能让那个 await 提前收手
+    // 录制中：中断。试听中：把正在响的音掐掉，别串到别的模组
     if (recState !== REC_IDLE) abortRecording();
-    else recToken++;
+    demoStop();
   }
 
   function onMicChange() {

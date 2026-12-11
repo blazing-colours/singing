@@ -221,6 +221,36 @@ export function keyLabelAfterShift(score, shift = 0) {
   return midiToLabel(rootMidi);
 }
 
+/**
+ * 把谱子摊成「先听一遍」用的时间轴，单位为秒，从 0 开始。
+ *
+ * 只产数据、不碰音频，因此暂停/续播完全由界面层按 seek 重新排程，
+ * 不需要去猜 AudioContext 里已经排了多少个音。
+ *
+ * @param {object} score parseJianpu 的结果
+ * @param {{bpm?:number, shift?:number}} opts
+ * @returns {{events:Array<{i:number, midi:number, t0:number, dur:number}>, total:number}}
+ */
+export function buildDemoEvents(score, opts = {}) {
+  const bpm = opts.bpm ?? 80;
+  const shift = opts.shift ?? 0;
+  const spb = 60 / Math.max(20, bpm);
+
+  const events = [];
+  let total = 0;
+
+  for (const n of score.notes) {
+    const t0 = n.start * spb;
+    // 留 8% 的缝，不然连着的同音会粘成一片，听不出有几个音
+    const dur = Math.max(0.3, n.beats * spb * 0.92);
+    if (t0 + dur > total) total = t0 + dur;
+    if (n.rest || n.midi === null || n.midi === undefined) continue;
+    events.push({ i: n.i, midi: n.midi + shift, t0, dur });
+  }
+
+  return { events, total };
+}
+
 /* ================= 分析：把一次录音和谱子对上 ================= */
 
 const OCTAVE_FOLD_LIMIT = 6;   // 半音。超过这个数就当八度错位处理
