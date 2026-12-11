@@ -185,24 +185,26 @@
           <p class="hint">唱不上去就降调。程序会算出你实际唱的是哪个调，再逐个音告诉你偏了多少。</p>
         </div>
 
-        <div class="ml-block">
+        <div class="ml-block" id="mlTextBlock">
           <div class="ml-block-head">
             <h3>① 谱子</h3>
             <button class="btn sm ghost" id="btnMlHelp">? 写法</button>
           </div>
 
           <div class="ml-help" id="mlHelp" hidden>
-            <div class="ml-help-grid">
-              <code>1 2 3 5</code><span>do re mi sol</span>
-              <code>1'</code><code>1,</code><span>高八度 / 低八度，可叠加</span>
-              <code>#4</code><code>b7</code><span>升 / 降</span>
-              <code>-</code><span>延长一拍，写在音后面</span>
-              <code>1_</code><code>1__</code><span>半拍 / 四分之一拍</span>
-              <code>1.</code><span>附点，一拍半</span>
-              <code>0</code><span>休止</span>
-              <code>|</code><span>小节线，只为好看</span>
-              <code>1=G</code><span>写在第一行，指定调</span>
-            </div>
+            <table class="ml-help-t">
+              <tr><th>名称</th><th>写法</th><th>意思</th></tr>
+              <tr><td>音级</td><td><code>1 2 3</code></td><td>do re mi，一直到 7 = si</td></tr>
+              <tr><td>高低八度</td><td><code>1'</code> <code>1,</code></td><td>撇号往高一个八度，逗号往低一个八度</td></tr>
+              <tr><td>升降</td><td><code>#4</code> <code>b7</code></td><td>升半音 / 降半音</td></tr>
+              <tr><td>延长</td><td><code>1 -</code></td><td>横线写在音后面，延长一拍</td></tr>
+              <tr><td>减时线</td><td><code>1_</code> <code>1__</code></td><td>数字后面加下划线：半拍 / 四分之一拍</td></tr>
+              <tr><td>附点</td><td><code>1.</code></td><td>数字后面加点，一拍半</td></tr>
+              <tr><td>休止</td><td><code>0</code></td><td>这一拍不唱</td></tr>
+              <tr><td>小节线</td><td><code>1 2 | 3</code></td><td>只影响显示，不影响判定</td></tr>
+              <tr><td>调号</td><td><code>1=C</code></td><td>写在第一行，指定 1 是哪个音</td></tr>
+            </table>
+            <div class="ml-help-tip">节奏可以不写。只写音高顺序（<code>1 2 3 5</code>）也能评，程序按音高序列对，你唱多慢都行。</div>
           </div>
 
           <textarea id="mlText" class="ml-text" rows="3" spellcheck="false" placeholder="1 2 3 5 | 6 5 3 - | 2 3 5 3 | 2 - - -"></textarea>
@@ -253,7 +255,7 @@
           <div class="ml-block-head"><h3>④ 唱</h3></div>
           <div class="actions ml-actions">
             <button class="btn ghost" id="btnMlListen">▶ 先听一遍</button>
-            <button class="btn primary" id="btnMlRec" disabled>开始录制</button>
+            <button class="btn primary" id="btnMlRec" disabled>开始唱</button>
             <label class="ml-bpm">速度
               <input type="number" id="mlBpm" value="80" min="40" max="160" step="5" />
               BPM

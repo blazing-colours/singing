@@ -5,7 +5,7 @@
 
 import {
   parseJianpu, toAbsolute, scoreRange, suggestShift,
-  keyLabelAfterShift, midiToLabel, analyzeTake,
+  keyLabelAfterShift, midiToLabel, analyzeFree, segmentTrack,
 } from "./melody-core.js";
 
 const RANGE_LOW = 36;    // C2
@@ -13,20 +13,21 @@ const RANGE_HIGH = 84;   // C6
 
 const DEMO_SCORE = "1 2 3 5 | 6 5 3 - | 2 3 5 3 | 2 - - -";
 
-const COUNT_BEATS = 4;   // 预备拍数
 const MIN_BPM = 40;
 const MAX_BPM = 160;
+
+const MAX_REC_SEC = 120;   // 自由唱没有固定长度，防止忘记停止
 
 const $ = (id) => document.getElementById(id);
 
 /** 录制状态机 */
 const REC_IDLE = 0;
-const REC_COUNT = 1;   // 预备拍
-const REC_LIVE = 2;    // 正式采集
+const REC_LIVE = 2;    // 正在采集
 
 export function initMelody({ piano, tuner, toast, getMicOn }) {
   const el = {
     text: $("mlText"),
+    textBlock: $("mlTextBlock"),
     help: $("mlHelp"),
     msg: $("mlMsg"),
     tuneBlock: $("mlTuneBlock"),
@@ -57,13 +58,14 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   let recToken = 0;            // 每次开始/中断自增，用来打断旧的 await
   let recTrack = [];           // { t, freq, clarity }
   let recStartAt = 0;          // performance.now()
-  let recSpb = 0.75;
+  let recTimer = 0;            // 录制中刷新状态的 interval
   let recUnsub = null;
   let recRaf = 0;
   let clickNodes = [];
   let recorder = null;
   let recChunks = [];
-  let lastAudio = null;        // { url, offset, spb }
+  let lastAudio = null;        // { url, offset }
+  let lastResult = null;       // 上一次 analyzeFree 的结果，回放要用里面的 at
   let lastHighlight = -1;
   let audioEl = null;
   let audioStopTimer = 0;
@@ -227,32 +229,24 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   function refreshRecButton() {
     const micOn = getMicOn();
-    el.rec.disabled = !(micOn && score) || recState !== REC_IDLE;
-    el.listen.disabled = !score || recState !== REC_IDLE;
 
-    if (recState !== REC_IDLE) return;
+    if (recState === REC_LIVE) {
+      el.rec.disabled = false;
+      el.rec.textContent = "停止";
+      el.rec.classList.add("recording");
+      el.listen.disabled = true;
+      return;
+    }
+
+    el.rec.textContent = "开始唱";
+    el.rec.classList.remove("recording");
+    el.rec.disabled = !(micOn && score);
+    el.listen.disabled = !score;
+
     if (!micOn) el.recHint.textContent = "先开启麦克风（标题栏那个按钮）";
     else if (!score) el.recHint.textContent = "先解析谱子";
-    else el.recHint.textContent = "准备好就点「开始录制」";
+    else el.recHint.textContent = "点「开始唱」，照谱唱，唱完点「停止」";
     el.recHint.className = "ml-rec-hint";
-  }
-
-  function scheduleClick(ctx, at, accent) {
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = "triangle";
-    const f0 = accent ? 1380 : 960;
-    osc.frequency.setValueAtTime(f0, at);
-    osc.frequency.exponentialRampToValueAtTime(f0 * 0.7, at + 0.035);
-    const peak = accent ? 0.34 : 0.2;
-    g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(peak, at + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
-    osc.connect(g);
-    g.connect(ctx.destination);
-    osc.start(at);
-    osc.stop(at + 0.12);
-    clickNodes.push({ osc, g });
   }
 
   function killClicks() {
@@ -287,20 +281,6 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     recTrack.push({ t, freq: freq && freq > 0 ? freq : 0, clarity });
   }
 
-  function highlightBeat(beat) {
-    let idx = -1;
-    for (const n of score.notes) {
-      if (beat >= n.start && beat < n.start + n.beats) {
-        idx = n.i;
-        break;
-      }
-    }
-    if (idx === lastHighlight) return;
-    if (lastHighlight >= 0) cellOf(lastHighlight)?.classList.remove("active");
-    lastHighlight = idx;
-    if (idx >= 0) cellOf(idx)?.classList.add("active");
-  }
-
   function animateProgress(durMs) {
     const token = recToken;
     const t0 = performance.now();
@@ -309,7 +289,6 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
       if (token !== recToken) return;
       const p = Math.min(1, (performance.now() - t0) / durMs);
       el.progressBar.style.width = (p * 100).toFixed(1) + "%";
-      if (recState === REC_LIVE) highlightBeat(p * score.totalBeats);
       if (p < 1) recRaf = requestAnimationFrame(step);
     };
     step();
@@ -331,7 +310,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     }
   }
 
-  function stopMediaRecorder(offsetSec, spb) {
+  function stopMediaRecorder(offsetSec = 0) {
     if (!recorder || recorder.state === "inactive") {
       recorder = null;
       return;
@@ -343,7 +322,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
         const blob = new Blob(recChunks, { type: r.mimeType || "audio/webm" });
         recChunks = [];
         if (lastAudio?.url) URL.revokeObjectURL(lastAudio.url);
-        lastAudio = { url: URL.createObjectURL(blob), offset: offsetSec, spb };
+        lastAudio = { url: URL.createObjectURL(blob), offset: offsetSec };
       } catch {
         lastAudio = null;
       }
@@ -380,71 +359,94 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     }
   }
 
-  async function startRecording() {
+  function startRecording() {
     if (!score || recState !== REC_IDLE) return;
     if (!getMicOn()) {
       toast("先开启麦克风");
       return;
     }
 
-    const bpm = readBpm();
-    recSpb = 60 / bpm;
-    const spb = recSpb;
-    const totalBeats = score.totalBeats;
-
     clearPaint();
     el.reportBlock.hidden = true;
     recTrack = [];
+    lastResult = null;
+    dropLastAudio();
     lastHighlight = -1;
-
-    const ctx = await piano.ready();
     killClicks();
-    const t0 = ctx.currentTime + 0.15;
-    for (let i = 0; i < COUNT_BEATS; i++) {
-      scheduleClick(ctx, t0 + i * spb, i === 0);
-    }
 
-    recToken++;
-    recState = REC_COUNT;
-    refreshRecButton();
-    el.recHint.textContent = `预备 ${COUNT_BEATS} 拍…`;
-    el.recHint.className = "ml-rec-hint rec";
-    startMediaRecorder();
-    animateProgress((COUNT_BEATS + totalBeats) * spb * 1000);
+    // 放不下就先把输入区和定调区收起来，录制时一屏能看见谱子 + 按钮
+    el.textBlock.hidden = true;
+    el.tuneBlock.hidden = true;
 
-    if (!(await wait(COUNT_BEATS * spb * 1000))) return;
-
+    // 不放预备拍、不定总时长：你唱多慢、中间停多久都行。
+    // 音符是录完之后从音高曲线里切出来的，不靠时间轴推。
     recStartAt = performance.now();
+    recToken++;
     recState = REC_LIVE;
     recUnsub = tuner.onPitch(onRecPitch);
-    el.recHint.textContent = "正在录，跟着高亮的音唱";
+    refreshRecButton();
+    startMediaRecorder();
+
+    el.recHint.textContent = "正在录，照谱唱，唱完点「停止」";
     el.recHint.className = "ml-rec-hint rec";
+    el.progressBar.style.width = "0%";
+    startLiveStatus();
+  }
 
-    if (!(await wait(totalBeats * spb * 1000))) return;
+  /** 录制中每 300ms 刷新一次进度：已录秒数 + 当前能切出几个音 */
+  function startLiveStatus() {
+    clearInterval(recTimer);
+    recTimer = setInterval(() => {
+      if (recState !== REC_LIVE) {
+        clearInterval(recTimer);
+        recTimer = 0;
+        return;
+      }
+      const sec = (performance.now() - recStartAt) / 1000;
+      const got = segmentTrack(recTrack).length;
+      el.progressBar.style.width = Math.min(100, (sec / MAX_REC_SEC) * 100).toFixed(1) + "%";
+      el.recHint.textContent = `已录 ${sec.toFixed(1)} 秒 · 识别到 ${got} 个音`;
+      if (sec >= MAX_REC_SEC) finishRecording();
+    }, 300);
+  }
 
+  function stopRecording() {
+    if (recState !== REC_LIVE) return;
     finishRecording();
   }
 
   function finishRecording() {
+    const recSec = (performance.now() - recStartAt) / 1000;
     recState = REC_IDLE;
     recToken++;
     stopCapture();
+    clearInterval(recTimer);
+    recTimer = 0;
     el.progressBar.style.width = "100%";
     refreshRecButton();
 
     const frames = recTrack.filter((f) => f.freq > 0).length;
-    if (frames < 8) {
-      el.recHint.textContent = "没采到有效音高，检查麦克风或环境噪音";
-      el.recHint.className = "ml-rec-hint";
+    if (frames < 8 || recSec < 0.5) {
+      el.recHint.textContent = "录得太短，或者没采到声音。检查麦克风再试一次";
+      el.recHint.className = "ml-rec-hint bad";
       return;
     }
 
-    stopMediaRecorder(COUNT_BEATS * recSpb, recSpb);
+    // 音频就是录制的原始时间轴，回放不用跳过任何偏移
+    stopMediaRecorder(0);
 
-    el.recHint.textContent = `采到 ${frames} 帧音高`;
+    const result = analyzeFree(recTrack, score, { shift });
+    lastResult = result;
+
+    if (!result.ok) {
+      el.recHint.textContent = result.error;
+      el.recHint.className = "ml-rec-hint bad";
+      el.reportBlock.hidden = true;
+      return;
+    }
+
+    el.recHint.textContent = `录了 ${recSec.toFixed(1)} 秒，识别到 ${result.sungCount} 个音`;
     el.recHint.className = "ml-rec-hint live";
-
-    const result = analyzeTake(recTrack, score, { shift, spb: recSpb, leadBeats: 0 });
     renderReport(result);
   }
 
@@ -452,6 +454,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     recToken++;
     recState = REC_IDLE;
     stopCapture();
+    clearInterval(recTimer);
+    recTimer = 0;
     discardMediaRecorder();
     el.progressBar.style.width = "0%";
     el.recHint.textContent = "已中断";
@@ -468,6 +472,10 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     killClicks();
     if (lastHighlight >= 0) cellOf(lastHighlight)?.classList.remove("active");
     lastHighlight = -1;
+
+    // 录制结束，把收起的两块放回来
+    el.textBlock.hidden = false;
+    el.tuneBlock.hidden = !score;
   }
 
   /* ================= 参考旋律 ================= */
@@ -501,7 +509,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     animateProgress(totalMs);
     if (!(await wait(totalMs)) || token !== recToken) return;
 
-    el.recHint.textContent = "听完了，点「开始录制」跟着唱";
+    el.recHint.textContent = "听完了，点「开始唱」，照谱慢慢唱";
     el.recHint.className = "ml-rec-hint";
     refreshRecButton();
   }
@@ -509,9 +517,11 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   /* ================= 回放 ================= */
 
   function playNoteAudio(index) {
-    if (!lastAudio) return false;
-    const n = score.notes[index];
-    if (!n || n.rest) return false;
+    if (!lastAudio || !lastResult) return false;
+
+    // 自由唱没有固定时间轴，回放位置取这个音被切出来的实际起点
+    const seg = lastResult.segs.find((s) => s.note.i === index);
+    if (!seg || seg.at === null || seg.at === undefined) return false;
 
     if (!audioEl) audioEl = new Audio();
     if (audioEl.src !== lastAudio.url) {
@@ -520,8 +530,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     }
     clearTimeout(audioStopTimer);
 
-    const startAt = lastAudio.offset + n.start * lastAudio.spb;
-    const durMs = Math.max(450, n.beats * lastAudio.spb * 1000 + 150);
+    const startAt = Math.max(0, lastAudio.offset + seg.at - 0.1);
+    const durMs = Math.max(450, (seg.dur || 0.6) * 1000 + 200);
 
     const play = () => {
       audioEl.currentTime = startAt;
@@ -581,6 +591,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
     // 统计
     const sm = result.summary;
+    const missed = sm.totalNotes - sm.sungNotes;
     const stats = document.createElement("div");
     stats.className = "ml-stat-row";
     stats.append(
@@ -588,6 +599,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
       spanWith("平均偏差", sm.avgAbsCents === null ? "—" : `${sm.avgAbsCents} 音分`),
       spanWith("音程", `${sm.intervalOk} / ${sm.intervalTotal} 处正确`),
     );
+    if (missed > 0) stats.append(spanWith("没唱", `${missed} 个音`));
+    if (result.extraCount > 0) stats.append(spanWith("多唱", `${result.extraCount} 个音`));
 
     frag.append(keyLine, stats);
 
@@ -633,7 +646,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     for (const s of worst) {
       const line = document.createElement("div");
       line.className = "ml-issue" + (Math.abs(s.cents) > 50 ? " bad" : "");
-      const seq = s.note.i + 1;
+      const seq = result.segs.indexOf(s) + 1;
       const dir = s.cents > 0 ? "偏高" : "偏低";
       line.innerHTML =
         `第 <b>${seq}</b> 个音 <b>${dir} ${Math.abs(s.cents)} 音分</b>` +
@@ -647,9 +660,23 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
       line.className = "ml-issue bad";
       const half = c.diffSemis > 0 ? "多走了" : "少走了";
       line.innerHTML =
-        `第 <b>${c.fromIndex + 1}→${c.toIndex + 1}</b> 个音之间 ${half} ` +
+        `第 <b>${c.from + 1}→${c.to + 1}</b> 个音之间 ${half} ` +
         `<b>${Math.abs(c.diffSemis).toFixed(2)} 个半音</b>` +
         `（谱子 ${c.expectSemis}，你唱 ${c.actualSemis.toFixed(2)}）`;
+      box.appendChild(line);
+    }
+
+    // 没唱到的音：不说的话，用户看着一片灰不知道哪里断了
+    const missedSegs = result.segs.filter((s) => s.status === "empty");
+    if (missedSegs.length) {
+      const line = document.createElement("div");
+      line.className = "ml-issue";
+      const where = missedSegs
+        .slice(0, 6)
+        .map((s) => result.segs.indexOf(s) + 1)
+        .join("、");
+      const more = missedSegs.length > 6 ? "…" : "";
+      line.innerHTML = `有 <b>${missedSegs.length}</b> 个音没唱到（第 ${where} 个${more}）`;
       box.appendChild(line);
     }
 
@@ -713,7 +740,10 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     el.reportBlock.hidden = true;
   });
 
-  el.rec.addEventListener("click", startRecording);
+  el.rec.addEventListener("click", () => {
+    if (recState === REC_LIVE) stopRecording();
+    else startRecording();
+  });
   el.listen.addEventListener("click", listenOnce);
 
   el.bpm.addEventListener("change", () => {
