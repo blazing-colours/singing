@@ -1,6 +1,6 @@
 /* 曲谱：缩略图列表 + 大图查看（缩放 / 拖动 / 自动滚 / 置顶） */
 
-import { $, clamp, isDesktop, toast } from "./shared.js";
+import { $, clamp, isDesktop, toast, askConfirm } from "./shared.js";
 
 const scoreState = { cat: "guitar", data: { guitar: [], jianpu: [] }, loaded: false };
 const view = { open: false, zoom: 1, base: 0 };
@@ -62,7 +62,13 @@ function renderScores() {
       del.title = "删除";
       del.addEventListener("click", async (e) => {
         e.stopPropagation();
-        if (!window.confirm(`删除「${item.name}」？\nscores 目录里的图片文件也会一起删掉。`)) return;
+        const yes = await askConfirm({
+          title: `删除「${item.name}」？`,
+          message: "scores 目录里的图片文件也会一起删掉。",
+          okText: "删除",
+          danger: true,
+        });
+        if (!yes) return;
         const idx = await window.desktop.deleteScore(scoreState.cat, item.id);
         if (idx) {
           scoreState.data = { guitar: idx.guitar || [], jianpu: idx.jianpu || [] };

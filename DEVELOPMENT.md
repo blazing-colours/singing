@@ -36,7 +36,9 @@ renderer/
   melody-core.js         唱谱判定：切音 / 对齐 / 定调（纯逻辑，node 可测）
   jianpu-parse.js        唱谱输入：简谱文本 → 乐谱模型（纯逻辑）
   score-play.js          唱谱输入：乐谱模型 → 发声事件（时值 / 连音 / 力度，纯逻辑）
-  melody.js              唱谱评测的界面：谱子 / 定调 / 试听 / 报告
+  melody.js              唱谱评测的界面：谱子 / 定调 / 试听 / 报告 / 存入我的谱
+  score-lib.js           我的谱：localStorage 读写（纯逻辑，可注入 storage）
+  score-lib-panel.js     「我的谱」页：列表 / 试听 / 载入 / 复制 / 改名 / 删除
   take-recorder.js       录音采集（MediaRecorder），只交 Blob
   take-player.js         录音回放（单个 <audio>），整段与分段
   take-store.js          录音库：IndexedDB，元数据与音频分开存
@@ -47,6 +49,7 @@ test/melody-core.test.mjs 简谱解析、移调、试听时间轴自测
 test/melody-free.test.mjs 自由唱：切音、序列对齐、定调自测
 test/score-play.test.mjs 连音符合并、力度分档、事件时间轴自测
 test/rhythm-core.test.mjs 节奏型写法解析、拍数校验、难度库自测
+test/score-lib.test.mjs  我的谱：存取、重名、覆盖、查重、坏数据、容量自测
 assets/icon.png          托盘 / 窗口图标
 assets/icon.ico          快捷方式 / 安装包图标
 scores/                  曲谱数据（gitignore，运行时自动创建）
@@ -135,6 +138,7 @@ npm run test:melody   # 简谱解析 + 试听时间轴，61 项
 npm run test:free     # 自由唱切音 + 对齐，41 项
 npm run test:rhythm   # 节奏型写法解析 + 难度库，106 项
 npm run test:play     # 连音符合并 + 力度分档 + 事件时间轴，40 项
+npm run test:lib      # 我的谱存取 / 重名 / 覆盖 / 查重 / 容量，51 项
 ```
 
 ## 节奏型的写法与解析
@@ -321,13 +325,28 @@ YIN 在人声上会把音判低一个八度，换声区、气声尤其明显。�
 
 改这些参数**不要靠猜**。用 `OfflineAudioContext` 渲染出来量包络：起音是否在 30ms 内到峰、1.5 秒时还剩多少、末尾有没有收干净。听感可以主观，曲线不行。
 
+## 我的谱：为什么是 localStorage，不是 SQLite
+
+用户问过能不能上 SQLite。不能，理由是硬的：
+
+- 手机通过 `http://<电脑IP>:7788` 打开**同一份 renderer**。SQLite 库在电脑上，手机端根本够不着
+- 要挂 `better-sqlite3` 就得打破「运行时零 npm 依赖 + portable 单文件 exe」，还要为每个 Electron 版本重编原生模块
+- 一条谱是几百到几千字符的纯文本，200 条约几百 KB，离 localStorage 的 5MB 上限很远
+
+SQLite 在这里解决不了任何真实问题。真正的问题是「录完/写完没自动存」，那是代码逻辑，不是数据库选型。
+
+IndexedDB 也没有必要：它是异步的，读一次要 `await` 一次，对「进页面立刻显出列表」这种小数据反而麻烦。录音用 IndexedDB 是因为那是 MB 级二进制。
+
+`score-lib.js` 接 `storage` 参数（默认 `localStorage`），测试时注入内存实现，所以这个文件在 node 里能直接跑。
+
 ## 数据存储
 
 | 数据 | 开发环境 | 打包后 |
 |---|---|---|
 | 曲谱图片 + `index.json` | `__dirname/scores/` | `app.getPath("userData")/scores/` |
 | 窗口状态 | `userData/window-state.json` | 同左 |
-| 唱谱草稿 | `localStorage: eartrainer.melody.text` / `.bpm` | 同左（渲染进程） |
+| 唱谱草稿（单份） | `localStorage: eartrainer.melody.text` / `.bpm` | 同左（渲染进程） |
+| 我的谱（多份） | `localStorage: eartrainer.scorelib` | 同左 |
 
 **手打的谱子必须自动存。** 用户花二十分钟敲完一张谱，关掉软件就没了，这不是小毛病。`melody.js` 里 `el.text` 的 `input` 事件 300ms 防抖后写 localStorage，`readDraft()` 在 `initMelody()` 末尾读回来，顺带恢复速度。
 
@@ -393,6 +412,25 @@ set ELECTRON_RUN_AS_NODE=
 
 `启动视唱练耳.cmd` 是 GBK 编码 + CRLF 换行。存成 UTF-8 后中文提示会乱码。编辑器里需要显式指定 GBK。
 
+**`window.prompt` 在 Electron 里直接抛错**
+
+不是「行为怪异」，是根本没法用：`TypeError: prompt() is not supported.`。任何用 `window.prompt`
+问一句话的地方，在桌面上点一下就会中断整个操作（录音改名因此一直坏着，直到被改掉）。
+
+`window.confirm` 能用，但它弹的是系统模态框、会冻住渲染进程，自动化测试也会被它卡住。
+
+统一用 `shared.js` 的 `askText()` / `askConfirm()`：页面内自绘，返回 Promise，语义和原生一致。
+以后别再写 `window.prompt`。
+
+**`$` 有两套语义，别导错**
+
+- `shared.js` 的 `$` 是 `document.querySelector`，收选择器：`$("#btnMic")`
+- `melody.js` / `take-panel.js` / `score-lib-panel.js` 各自定义 `const $ = (id) => document.getElementById(id)`，收 id：`$("btnMic")`
+
+在新模块里从 `shared.js` 导入 `$` 却按 id 用，会静默拿到 `null`。我第一次写「我的谱」就踩了这个，
+症状是整页白屏 + `Cannot read properties of null`，而且**错误发生在模块顶层**，会连带
+`app.js` 后面的 tab 监听都不注册——看起来像「所有导航按钮都失灵了」，实际根因在一个 `$` 上。
+
 **打包产物不要提交**
 
 `dist/` 和 `*.exe` 已在 `.gitignore` 里。分发走 GitHub Releases。
@@ -403,5 +441,6 @@ set ELECTRON_RUN_AS_NODE=
 - 唱谱评测不判节奏：抢拍、拖长音都不影响判定，节奏归「节奏练习」模块。试听可以暂停，但试听和录音不能同时进行（见 6）
 - 唱谱评测的音符要手工输入，图片谱不能自动识别
 - 手机端没有麦克风模块，也不能导入曲谱
+- 「我的谱」只在本机，换台电脑不同步
 - 只打过 Windows x64 包，Mac / Linux 未验证
 - 没有代码签名

@@ -27,4 +27,7 @@ contextBridge.exposeInMainWorld("desktop", {
 
   // 录音文件：bytes 是 Uint8Array，返回保存路径或 null（取消）
   saveRecording: (name, bytes) => ipcRenderer.invoke("rec:save", { name, bytes }),
+
+  // 剪贴板：走主进程，不依赖窗口焦点
+  copyText: (text) => ipcRenderer.invoke("clip:copy", text),
 });

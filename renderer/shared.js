@@ -83,6 +83,181 @@ export function stopMic() {
   Object.assign(live, { freq: 0, active: false });
 }
 
+/* ---------------- 输入 / 确认对话框 ----------------
+ *
+ * 不用 window.prompt：Electron 根本实现它，调用直接抛
+ * 「prompt() is not supported.」，点一下就把整个操作打断。
+ * window.confirm 能用，但会弹系统框、冻住渲染进程，样式也不跟应用一致。
+ * 所以统一在页面里自己画一个，返回 Promise。
+ */
+
+let modalOpen = false;
+
+/**
+ * @param {object} o
+ * @param {boolean} o.withInput 是否带输入框
+ * @returns {Promise<string|boolean|null>} 输入值 / true / 取消为 null
+ */
+function openModal(o) {
+  return new Promise((resolve) => {
+    // 一次只允许一个，免得连点叠出两层
+    if (modalOpen) {
+      resolve(null);
+      return;
+    }
+    modalOpen = true;
+
+    const mask = document.createElement("div");
+    mask.className = "modal-mask";
+    mask.tabIndex = -1;
+
+    const box = document.createElement("div");
+    box.className = "modal";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+
+    if (o.title) {
+      const h = document.createElement("div");
+      h.className = "modal-title";
+      h.textContent = o.title;      // textContent：消息里会带用户起的名字
+      box.appendChild(h);
+    }
+    if (o.message) {
+      const m = document.createElement("div");
+      m.className = "modal-msg";
+      m.textContent = o.message;
+      box.appendChild(m);
+    }
+
+    let input = null;
+    if (o.withInput) {
+      input = document.createElement("input");
+      input.className = "modal-input";
+      input.type = "text";
+      input.spellcheck = false;
+      input.value = o.value || "";
+      if (o.placeholder) input.placeholder = o.placeholder;
+      input.maxLength = o.maxLength || 80;
+      box.appendChild(input);
+    }
+
+    const acts = document.createElement("div");
+    acts.className = "modal-acts";
+
+    const cancel = document.createElement("button");
+    cancel.className = "btn ghost modal-cancel";
+    cancel.textContent = o.cancelText || "取消";
+
+    const ok = document.createElement("button");
+    ok.className = "btn primary modal-ok" + (o.danger ? " danger" : "");
+    ok.textContent = o.okText || "确定";
+
+    acts.append(cancel, ok);
+    box.appendChild(acts);
+    mask.appendChild(box);
+    document.body.appendChild(mask);
+
+    let done = false;
+    function finish(val) {
+      if (done) return;
+      done = true;
+      modalOpen = false;
+      document.removeEventListener("keydown", onKey, true);
+      mask.remove();
+      resolve(val);
+    }
+
+    function onKey(e) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(null);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(input ? input.value : true);
+      }
+    }
+
+    // 捕获阶段：比节奏页那个空格键监听更早拿到事件
+    document.addEventListener("keydown", onKey, true);
+
+    cancel.addEventListener("click", () => finish(null));
+    ok.addEventListener("click", () => finish(input ? input.value : true));
+    // 点空白处算取消，点卡片内部不算
+    mask.addEventListener("click", (e) => {
+      if (e.target === mask) finish(null);
+    });
+
+    if (input) {
+      input.focus();
+      input.select();     // 预填了默认名，直接打字就能覆盖
+    } else {
+      mask.focus();
+    }
+  });
+}
+
+/**
+ * 问一行文字。
+ * @returns {Promise<string|null>} 取消为 null；确定但没填是 ""
+ */
+export async function askText(o = {}) {
+  const r = await openModal({ ...o, withInput: true });
+  return typeof r === "string" ? r : null;
+}
+
+/**
+ * 要一句是/否。
+ * @returns {Promise<boolean>}
+ */
+export async function askConfirm(o = {}) {
+  return (await openModal({ ...o, withInput: false })) === true;
+}
+
+/* ---------------- 复制文本 ---------------- */
+
+/**
+ * 把文本放进剪贴板。三条路，按可靠性依次退：
+ *   1. 桌面端走主进程 clipboard —— 窗口没焦点时也能用（浏览器 API 会抛 NotAllowedError）
+ *   2. navigator.clipboard —— 手机 / 浏览器，需要安全上下文（手机走 http://IP 就没有）
+ *   3. execCommand("copy") —— 老浏览器的兜底，新版 Chromium 里不一定成功
+ * @returns {Promise<boolean>}
+ */
+export async function copyText(text) {
+  const s = String(text ?? "");
+
+  if (isDesktop && window.desktop?.copyText) {
+    try {
+      await window.desktop.copyText(s);
+      return true;
+    } catch {
+      /* 主进程那条也不通，继续退 */
+    }
+  }
+
+  try {
+    await navigator.clipboard.writeText(s);
+    return true;
+  } catch {
+    /* 没有权限或不是安全上下文 */
+  }
+
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = s;
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 /* ---------------- 今日统计 ---------------- */
 
 const STAT_KEY = "st-stats-v1";

@@ -13,7 +13,8 @@
     "dist": "electron-builder --win",
     "test:free": "node test/melody-free.test.mjs",
     "test:rhythm": "node test/rhythm-core.test.mjs",
-    "test:play": "node test/score-play.test.mjs"
+    "test:play": "node test/score-play.test.mjs",
+    "test:lib": "node test/score-lib.test.mjs"
   },
   "devDependencies": {
     "electron": "^45.6.1",

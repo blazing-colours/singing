@@ -17,22 +17,26 @@ import { loadScores } from "./scores.js";
 import "./pitch.js";        // 只注册自己的按钮监听，不需要对外导出
 import { initRhythm } from "./rhythm.js";
 import { initMelody } from "./melody.js";
+import { initScoreLib } from "./score-lib-panel.js";
 
 if (!isDesktop) {
   document.body.classList.add("mobile");
   document.querySelector('.nav-item[data-tab="tuner"]').style.display = "none";
   document.querySelector('.nav-item[data-tab="sing"]').style.display = "none";
   document.querySelector('.nav-item[data-tab="melody"]').style.display = "none";
+  // 「我的谱」是给唱谱评测配套的，手机上没有唱谱页，这个入口也一并收起
+  document.querySelector('.nav-item[data-tab="lib"]').style.display = "none";
   document.getElementById("btnFloat").style.display = "none";
   document.getElementById("btnScoreAdd").style.display = "none";
   document.getElementById("btnScoreFolder").style.display = "none";
   document.getElementById("vOnTop").style.display = "none";
 }
 
-/* ---------------- 需要交互状态的两个模块 ---------------- */
+/* ---------------- 需要交互状态的模块 ---------------- */
 
 const rhythm = initRhythm({ getCtx: () => tuner.ensureContext(), record });
 const melody = initMelody({ piano, tuner, toast, getMicOn: () => mic.on });
+const lib = initScoreLib({ piano, goTab: switchTab });
 
 setMicListener((on) => melody.onMicChange(on));
 
@@ -41,26 +45,36 @@ document.addEventListener("pointerdown", () => { tuner.ensureContext().catch(() 
 
 /* ================= Tab 切换 ================= */
 
+/**
+ * 切到某个 tab。抽成函数是为了让别的模块也能跳（「我的谱」载入谱子后
+ * 要跳去唱谱页），否则就只能靠模拟点击导航按钮那种绕法。
+ */
+function switchTab(tab) {
+  const btn = document.querySelector(`.nav-item[data-tab="${tab}"]`);
+  if (!btn) return;
+  const prev = document.querySelector(".nav-item.active")?.dataset.tab;
+
+  document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+  btn.classList.add("active");
+  $(`#tab-${tab}`).classList.add("active");
+
+  // 离开节奏页 / 唱谱页 / 我的谱页就停掉声音，别在后台一直响
+  if (prev === "rhythm" && tab !== "rhythm") rhythm.onLeave();
+  if (prev === "melody" && tab !== "melody") melody.onLeave();
+  if (prev === "lib" && tab !== "lib") lib.onLeave();
+
+  // 切过去还没有题目，自动出一题，省一次点击
+  if (tab === "interval" && !intervalHasQuestion()) newIntervalQuestion();
+  if (tab === "tuner" || tab === "sing") fitCanvas();
+  if (tab === "rhythm") rhythm.onEnter();
+  if (tab === "melody") melody.onEnter();
+  if (tab === "lib") lib.onEnter();
+  if (tab === "scores") loadScores();
+}
+
 document.querySelectorAll(".nav-item").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const prev = document.querySelector(".nav-item.active")?.dataset.tab;
-
-    document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-    btn.classList.add("active");
-    $(`#tab-${btn.dataset.tab}`).classList.add("active");
-
-    // 离开节奏页 / 唱谱页就停掉声音，别在后台一直响
-    if (prev === "rhythm" && btn.dataset.tab !== "rhythm") rhythm.onLeave();
-    if (prev === "melody" && btn.dataset.tab !== "melody") melody.onLeave();
-
-    // 切过去还没有题目，自动出一题，省一次点击
-    if (btn.dataset.tab === "interval" && !intervalHasQuestion()) newIntervalQuestion();
-    if (btn.dataset.tab === "tuner" || btn.dataset.tab === "sing") fitCanvas();
-    if (btn.dataset.tab === "rhythm") rhythm.onEnter();
-    if (btn.dataset.tab === "melody") melody.onEnter();
-    if (btn.dataset.tab === "scores") loadScores();
-  });
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
 /* ================= 麦克风按钮 ================= */

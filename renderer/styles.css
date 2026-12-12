@@ -712,6 +712,67 @@ select:disabled { opacity: .38; cursor: not-allowed; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------------- 对话框 ----------------
+ *
+ * 页面内自绘，替代 window.prompt（Electron 不支持，调用直接抛错）。
+ */
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 7, 10, .72);
+  outline: none;
+}
+
+.modal {
+  width: 100%;
+  max-width: 380px;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55);
+}
+
+.modal-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.modal-msg {
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--dim);
+  white-space: pre-wrap;   /* 消息里有 \n，别压成一行 */
+  margin-bottom: 16px;
+}
+
+.modal-input {
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 9px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  outline: none;
+  user-select: text;
+}
+.modal-input:focus { border-color: var(--accent); }
+
+.modal-acts { display: flex; justify-content: flex-end; gap: 8px; }
+
+.btn.danger { background: #d9453f; border-color: #d9453f; color: #fff; }
+.btn.danger:hover:not(:disabled) { background: #e8544e; border-color: #e8544e; }
+
 ::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-thumb { background: #2b3040; border-radius: 5px; }
 ::-webkit-scrollbar-thumb:hover { background: #3a4054; }
@@ -1043,6 +1104,86 @@ select:disabled { opacity: .38; cursor: not-allowed; }
 }
 .score-empty b { font-size: 13px; color: var(--dim); }
 .score-empty p { font-size: 12.5px; line-height: 1.75; color: var(--dim-2); max-width: 430px; }
+
+/* ---------------- 我的谱 ---------------- */
+
+#tab-lib .panel.wide { overflow: hidden; }
+
+/* 窄窗口时说明文字换到下一行，别把按钮挤成两行字 */
+.lib-toolbar { flex-wrap: wrap; }
+.lib-toolbar .btn { white-space: nowrap; }
+.lib-toolbar .mini { flex: 1 1 300px; }
+
+.lib-scroll {
+  flex: 1;
+  overflow: auto;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 空状态撑满列表区，别只在顶上浮一小块 */
+.lib-scroll .score-empty { flex: 1; }
+
+.lib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.lib-row {
+  display: flex;
+  align-items: center;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  transition: border-color .15s;
+}
+.lib-row:hover { border-color: var(--accent-dim); }
+.lib-row.playing { border-color: var(--accent); }
+
+/* flex-basis 而不是固定宽度：窄屏时这一块先让位，动作按钮换到下一行 */
+.lib-main { flex: 1 1 220px; min-width: 0; }
+
+.lib-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+.lib-name:hover { color: var(--accent); }
+
+.lib-prev {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--dim-2);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-meta {
+  font-size: 11.5px;
+  color: var(--dim-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lib-meta.bad { color: var(--warn); }
+
+.lib-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* 比 .btn.sm 再紧一档：一行里要放五个按钮 */
+.btn.lib-btn { padding: 5px 10px; font-size: 12px; }
+/* ▶ / ■ 宽度不同，固定一下免得切换时整行抖 */
+.btn.lib-btn.lib-play { min-width: 36px; padding-left: 0; padding-right: 0; }
 
 /* ---------------- 曲谱查看器 ---------------- */
 

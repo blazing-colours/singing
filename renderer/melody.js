@@ -11,7 +11,8 @@ import { buildDemoEvents } from "./score-play.js";
 import { analyzeFree, segmentTrack } from "./melody-core.js";
 import { createTakeRecorder } from "./take-recorder.js";
 import { createTakePanel } from "./take-panel.js";
-import { isDesktop } from "./shared.js";
+import { createScoreLib, defaultScoreName } from "./score-lib.js";
+import { isDesktop, askText, askConfirm } from "./shared.js";
 
 const RANGE_LOW = 36;    // C2
 const RANGE_HIGH = 84;   // C6
@@ -59,6 +60,11 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   let score = null;
   let shift = 0;
+
+  // 我的谱：存/取都走 localStorage，和「我的谱」页共用同一个 key
+  const lib = createScoreLib(localStorage);
+  // 当前这张谱是从库里哪一条载入的。≠null 时再点「存入」会先问要不要覆盖那条。
+  let fromId = null;
 
   // 提前声明：doParse 会检查它，避免 TDZ
   let isRecording = false;
@@ -134,15 +140,103 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   /** 停手 300ms 再写，避免每敲一个字都落一次盘 */
   function saveDraft() {
     clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => {
-      try {
-        localStorage.setItem(LS_TEXT, el.text.value);
-        localStorage.setItem(LS_BPM, String(readBpm()));
-      } catch {
-        /* 存不进去也不该让打谱中断 */
-      }
-    }, 300);
+    draftTimer = setTimeout(writeDraftNow, 300);
   }
+
+  /** 立刻落盘。载入谱子 / 关页前用，别等那 300ms */
+  function writeDraftNow() {
+    clearTimeout(draftTimer);
+    try {
+      localStorage.setItem(LS_TEXT, el.text.value);
+      localStorage.setItem(LS_BPM, String(readBpm()));
+    } catch {
+      /* 存不进去也不该让打谱中断 */
+    }
+  }
+
+  /* ================= 我的谱：存进去 / 从库里载入 ================= */
+
+  /**
+   * 把当前输入框里的谱收进「我的谱」。
+   *
+   * 三种情况分开处理，免得攒出一堆重复的：
+   *   内容和库里某条一样  → 直接说，不再存一份
+   *   从库里载入后改过了  → 问：覆盖原条目，还是另存新的一张
+   *   全新写的            → 问名字，存新的
+   */
+  async function saveToLib() {
+    const text = el.text.value.trim();
+    if (!text) {
+      toast("谱子是空的，先写点东西");
+      return;
+    }
+
+    const dup = lib.findByText(text);
+    if (dup) {
+      toast(`这张谱已经存过了：《${dup.name}》`);
+      return;
+    }
+
+    const src = fromId ? lib.get(fromId) : null;
+    if (src) {
+      const yes = await askConfirm({
+        title: "更新原来那张，还是另存一张？",
+        message: `当前内容是从《${src.name}》载入后改过的。`,
+        okText: `更新《${src.name}》`,
+        cancelText: "另存新的",
+      });
+      if (yes) {
+        if (lib.overwrite(src.id, { text, bpm: readBpm() })) {
+          document.dispatchEvent(new CustomEvent("scorelib:changed"));
+          toast(`已更新《${src.name}》`);
+        } else {
+          toast("更新失败，存储可能满了");
+        }
+        return;
+      }
+    }
+
+    const def = src ? lib.uniqueName(`${src.name} 改`) : defaultScoreName();
+    const name = await askText({
+      title: "给这张谱起个名字",
+      message: "以后在「我的谱」里按这个名字找。",
+      value: def,
+      placeholder: def,
+    });
+    if (name === null) return;      // 取消
+
+    const r = lib.add({ name, text, bpm: readBpm() });
+    if (!r.ok) {
+      toast(r.error);
+      return;
+    }
+    fromId = r.item.id;
+    document.dispatchEvent(new CustomEvent("scorelib:changed"));
+    toast(`已存为《${r.item.name}》`);
+  }
+
+  /** 从「我的谱」页载入一张谱：写进输入框、立刻解析，之后改动仍算这张谱 */
+  function adoptDraft({ text, bpm, id, name }) {
+    demoStop();
+    demo = null;
+
+    el.text.value = text || "";
+    const b = Number(bpm);
+    if (Number.isFinite(b) && b > 0) {
+      el.bpm.value = String(Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(b))));
+    }
+    fromId = id || null;
+    writeDraftNow();      // 立刻落盘，别等 300ms 防抖
+    doParse();
+    toast(id ? `已载入《${name}》` : "已载入");
+  }
+
+  // 「我的谱」页点「载入唱谱」时发这个事件。用事件而不是互相 import，
+  // 两个页面谁先加载、谁后加载都不会出问题。
+  document.addEventListener("scorelib:load", (e) => {
+    const d = e.detail;
+    if (d && typeof d.text === "string") adoptDraft(d);
+  });
 
   /* ================= 解析 ================= */
 
@@ -796,9 +890,12 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   });
 
   $("btnMlParse").addEventListener("click", doParse);
+  $("btnMlSaveLib").addEventListener("click", saveToLib);
 
   $("btnMlDemo").addEventListener("click", () => {
     el.text.value = DEMO_SCORE;
+    fromId = null;       // 示例不是库里那张谱了
+    saveDraft();
     doParse();
   });
 

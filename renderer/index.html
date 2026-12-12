@@ -36,6 +36,9 @@
     <button class="nav-item" data-tab="melody">
       <span class="ni-icon">♬</span><span>唱谱评测</span>
     </button>
+    <button class="nav-item" data-tab="lib">
+      <span class="ni-icon">✎</span><span>我的谱</span>
+    </button>
     <button class="nav-item" data-tab="pitch">
       <span class="ni-icon">?</span><span>音高听写</span>
     </button>
@@ -213,6 +216,7 @@
           <div class="actions ml-actions">
             <button class="btn primary" id="btnMlParse">解析</button>
             <button class="btn ghost" id="btnMlDemo">填示例</button>
+            <button class="btn ghost" id="btnMlSaveLib">存入我的谱</button>
             <span class="ml-msg" id="mlMsg"></span>
           </div>
         </div>
@@ -299,6 +303,28 @@
             <span class="hint">存在本机，重启还在；最多 50 条，超了自动删最旧的</span>
           </div>
           <div class="ml-take-list" id="mlTakeList"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab" id="tab-lib">
+      <div class="panel wide">
+        <div class="panel-head">
+          <h2>我的谱</h2>
+          <span class="mini" id="libCount"></span>
+        </div>
+
+        <div class="score-toolbar lib-toolbar">
+          <button class="btn primary sm" id="btnLibSaveDraft">＋ 把当前草稿存进来</button>
+          <span class="mini">你自己敲的谱。在「唱谱评测」点「存入我的谱」也会进这里。</span>
+        </div>
+
+        <div class="lib-scroll">
+          <div class="lib-list" id="libList"></div>
+          <div class="score-empty" id="libEmpty">
+            <b>还没有存过谱</b>
+            <p>去「唱谱评测」把谱子打出来，点「存入我的谱」，就会出现在这里。<br />每张都能听、能改名、能删，也能一键载回唱谱评测继续改。</p>
+          </div>
         </div>
       </div>
     </section>

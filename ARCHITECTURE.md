@@ -37,6 +37,7 @@
 | 节奏 | 跟节奏型打拍 | 敲击时刻与谱面拍点的偏差 |
 | 曲谱 | 看谱 | 图片浏览、缩放、自动滚、置顶 |
 | 唱谱评测 | 照简谱唱，看哪里跑调 | 切音 + 序列对齐，判音准与音程 |
+| 我的谱 | 留住自己敲的谱 | 不判分，是本机曲谱库（命名 / 试听 / 载入 / 复制 / 删除） |
 
 ---
 
@@ -52,8 +53,8 @@
 | 音频 | Web Audio API | — | 采集、发声、时钟、录音 |
 | 音高检测 | 自研 YIN，跑在 AudioWorklet | — | 基频估计，精度 < 1 音分 |
 | 录音 | MediaRecorder（webm/opus） | — | 唱谱逐音回放 |
-| 持久化 | localStorage + JSON 文件 | — | 偏好、统计、曲谱索引、窗口状态 |
-| 测试 | 自建断言脚本，node 直跑 | — | 纯逻辑层回归（208 项） |
+| 持久化 | localStorage + JSON 文件 | — | 草稿、我的谱、统计、曲谱索引、窗口状态 |
+| 测试 | 自建断言脚本，node 直跑 | — | 纯逻辑层回归（299 项） |
 | 打包 | electron-builder | `^26.18.0` | portable exe |
 
 ### 2.2 刻意没有用的东西
@@ -61,10 +62,10 @@
 | 没用的 | 原因 |
 |---|---|
 | TypeScript | 引入编译步骤，7300 行全量迁移的收益抵不上成本。类型信息靠 JSDoc 和测试覆盖弥补 |
-| React / Vue | 界面是七个独立面板加少量局部刷新，手写 DOM 更直接，也少一层状态同步 |
+| React / Vue | 界面是八个独立面板加少量局部刷新，手写 DOM 更直接，也少一层状态同步 |
 | Vite / webpack | `index.html` 用 `<script type="module">` 直接引源码，改完刷新即生效。没有构建 = 没有构建配置要维护 |
 | npm 运行时包 | **这是硬约束**：没有 bundler，浏览器解析不了裸模块名（`import x from "lodash"`），要用包就得先上打包工具 |
-| CSS 框架 | 一套 CSS 变量 + 手写 1400 行，主题改动集中在一处 |
+| CSS 框架 | 一套 CSS 变量 + 手写 1600 行，主题改动集中在一处 |
 | 测试框架 | 断言脚本 20 行就够，还能让测试文件被 node 直接执行，不依赖任何安装 |
 | axios / 请求库 | 全应用只有三个 fetch：音高检测模块、曲谱索引、曲谱图片 |
 
@@ -77,7 +78,7 @@
 | `AudioContext` | 全局单例，麦克风与发声共用 | `latencyHint: "interactive"` |
 | `AudioWorklet` | YIN 音高检测 | 独立线程，不阻塞 UI |
 | `getUserMedia` | 麦克风采集 | 必须关掉 AEC / 降噪 / AGC |
-| `MediaRecorder` | 唱谱录音 | 只存内存，不落盘 |
+| `MediaRecorder` | 唱谱录音 | 音频进 IndexedDB，可导出 webm |
 | `protocol.handle` | 自定义 `app://` 协议 | 提供 secure context |
 | `http.createServer` | 局域网静态服务 | 端口 7788，绑 0.0.0.0 |
 | `contextBridge` | 主进程能力白名单 | contextIsolation 开启 |
@@ -91,7 +92,7 @@
 main.js（主进程）
 ├── BrowserWindow #1  主窗口
 │     app://local/index.html
-│     七个练习模块 · AudioContext 单例 · 麦克风采集
+│     七个练习模块 + 我的谱 · AudioContext 单例 · 麦克风采集
 ├── BrowserWindow #2  悬浮窗
 │     app://local/float.html
 │     只显示音名与偏差，不做音频
@@ -174,8 +175,8 @@ const isDesktop = !!(window.desktop && window.desktop.isDesktop);
 L5  平台层    Electron / Chromium / Web Audio / Node 标准库
 L4  主进程    main.js           窗口 · 协议 · HTTP · IPC · 文件
 L3  应用外壳  app.js            环境判断 · tab · 麦克风 · 音准表 · 键盘
-L2  练习模块  sing / pitch / interval / scores / rhythm / melody
-L1  领域逻辑  theory / jianpu-parse / score-play / melody-core / rhythm-core
+L2  练习模块  sing / pitch / interval / scores / rhythm / melody / score-lib-panel
+L1  领域逻辑  theory / jianpu-parse / score-play / melody-core / rhythm-core / score-lib
 L0  引擎      audio-engine（Tuner / Piano）· pitch-worklet（YIN）
 
               shared.js  ← 横切 L2/L3：DOM 工具 · 音频单例 · 麦克风状态 · 统计
@@ -209,10 +210,10 @@ L0  引擎      audio-engine（Tuner / Piano）· pitch-worklet（YIN）
 main.js                526  主进程：窗口 / 托盘 / IPC / app:// 协议 / 局域网服务
 preload.js              27  唯一的主进程能力出口
 renderer/
-  index.html           517  七个 tab 的静态结构 + 简谱帮助表
-  styles.css          1430  全部样式，CSS 变量集中在 :root
-  app.js               353  外壳：环境判断 / tab / 麦克风 / 音准表 / 键盘
-  shared.js            126  $ / clamp / 音频单例 / 麦克风状态 / 今日统计
+  index.html           574  八个 tab 的静态结构 + 简谱帮助表
+  styles.css          1634  全部样式，CSS 变量集中在 :root
+  app.js               367  外壳：环境判断 / tab 切换 / 麦克风 / 音准表 / 键盘
+  shared.js            301  $ / 音频单例 / 麦克风 / toast / 对话框 / 剪贴板 / 统计
   audio-engine.js      215  Tuner（采集 + 平滑 + gate）/ Piano（加法合成）
   pitch-worklet.js     205  AudioWorklet，YIN 音高检测
   theory.js             57  MIDI ↔ 频率 ↔ 音名 ↔ 音分
@@ -225,11 +226,13 @@ renderer/
   melody-core.js       332  判定：切音 / 对齐 / 定调 / 音分偏差（纯函数）
   jianpu-parse.js      271  输入层：简谱文本 → 乐谱模型（纯函数）
   score-play.js         79  输入层：乐谱模型 → 发声事件（时值 / 连音 / 力度）
-  melody.js            909  唱谱评测的界面：谱子 / 定调 / 试听 / 报告
+  melody.js           1006  唱谱评测的界面：谱子 / 定调 / 试听 / 报告 / 存入我的谱
+  score-lib.js         181  我的谱的存读写（纯函数，可注入 storage）
+  score-lib-panel.js   295  「我的谱」页：列表 / 试听 / 载入 / 复制 / 改名 / 删除
   take-recorder.js     113  录音采集（MediaRecorder），只交 Blob
   take-player.js       207  录音回放（单个 <audio>），支持整段与分段
   take-store.js        173  IndexedDB 录音库，元数据与音频分开存
-  take-panel.js        421  录音面板：回放 / 自动入库 / 列表 / 改名 / 导出 / 删除
+  take-panel.js        427  录音面板：回放 / 自动入库 / 列表 / 改名 / 导出 / 删除
   float.html/js/css    220  悬浮窗（独立渲染进程）
 test/
   pitch-accuracy.mjs       合成正弦波验证 YIN 精度
@@ -237,6 +240,7 @@ test/
   melody-free.test.mjs     切音 / 序列对齐 / 定调 / 漏唱多唱，41 项
   score-play.test.mjs      连音符合并 / 力度分档 / 事件时间轴，40 项
   rhythm-core.test.mjs     节奏型解析 / 拍数校验 / 难度库，106 项
+  score-lib.test.mjs       我的谱的增删改查 / 重名 / 坏数据 / 容量，51 项
 assets/                    图标
 scores/                    曲谱数据（gitignore，运行时创建）
 ```
@@ -271,8 +275,15 @@ ensureMic() / stopMic() / updateMicBadge()
 setMicListener(fn)             // 麦克风状态变化回调
 
 toast (msg)
+askText ({ title, message, value, okText, cancelText })   → Promise<string|null>
+askConfirm ({ title, message, okText, cancelText, danger }) → Promise<boolean>
+copyText (text)                // 桌面走主进程剪贴板，手机走浏览器 API
 record (ok) / renderStats () / resetStats ()
 ```
+
+**对话框为什么自己画**：`window.prompt` 在 Electron 里根本没有实现，调用会直接抛
+`prompt() is not supported.`。`window.confirm` 能用，但会弹系统框并冻住渲染进程。
+`askText` / `askConfirm` 在页面内画，返回 Promise，语义和原生一致（取消为 `null` / `false`）。
 
 `live` 和 `mic` 是**对象而不是 `let` 变量**：ESM 的 import 绑定在导入方是只读的，重新赋值会抛错，只能原地改字段。
 
@@ -369,7 +380,8 @@ SOLFEGE / NOTE_NAMES / INTERVAL_NAMES
 | `interval.js` | `newIntervalQuestion()`、`intervalHasQuestion()` | `{ mode, data, answered, seq }` |
 | `scores.js` | `loadScores(force)` | `{ cat, data, loaded }` + `view { open, zoom, base }` |
 | `rhythm.js` | `initRhythm({ getCtx, record })` → `{ onEnter, onLeave }` | `session` 对象 + `mode` |
-| `melody.js` | `initMelody({ piano, tuner, toast, getMicOn })` → `{ onEnter, onLeave, onMicChange }` | `isRecording` / `demo` 会话 / `lastResult` |
+| `melody.js` | `initMelody({ piano, tuner, toast, getMicOn })` → `{ onEnter, onLeave, onMicChange }` | `isRecording` / `demo` 会话 / `lastResult` / `fromId` |
+| `score-lib-panel.js` | `initScoreLib({ piano, goTab })` → `{ onEnter, onLeave, refresh }` | `play { id, nodes, raf, ctx, endAt }` |
 
 需要跨 tab 存活的模块（节奏、唱谱）用工厂函数返回生命周期钩子，由 `app.js` 在切 tab 时调用，确保离开页面就停声音。
 
@@ -390,6 +402,32 @@ SOLFEGE / NOTE_NAMES / INTERVAL_NAMES
 - **面板不认识谱子**。要存的时候通过构造时传入的 `meta()` 问调用方要谱面文本、移调量和判定摘要，所以缓存条目的元数据不会和判定逻辑耦合。
 
 `MediaRecorder` 产出的 webm 经常没有时长元数据（`audio.duration === Infinity`），`take-player` 用「把 `currentTime` 顶到极大值逼 Chromium 重算」的办法拿时长，拿不到就用录音时的墙钟秒数兜底。
+
+### 6.6 我的谱（score-lib）
+
+两个文件，一层逻辑一层界面：
+
+| 文件 | 职责 | 对外 |
+|---|---|---|
+| `score-lib.js` | localStorage 读写，纯函数，可注入 storage | `createScoreLib(storage)` → `{ list, get, add, update, overwrite, remove, findByText, uniqueName, count, MAX }` |
+| `score-lib-panel.js` | 页面：列表渲染、试听、载入、复制、改名、删除 | `initScoreLib({ piano, goTab })` → `{ onEnter, onLeave, refresh }` |
+
+它和「曲谱」（`scores.js`）不是一回事：曲谱是图片库，看别人给的谱；我的谱是文本库，
+存你自己一个字符一个字符敲出来的谱。
+
+**存储用 localStorage，不用 IndexedDB。** 一条谱是几百到几千字符的纯文本，200 条约
+几百 KB，离 5MB 上限很远；IndexedDB 是异步的，读一次要点一次 await，对「进页面就要
+立刻显出列表」这种小数据反而更麻烦。录音用 IndexedDB 是因为那是 MB 级二进制，两回事。
+
+`score-lib.js` 接 storage 而不是直接用 `localStorage`，是为了能在 node 里注入内存实现跑测试。
+
+**和唱谱页怎么通信**：两边不互相 import，靠两个 `document` 事件——
+
+- `scorelib:load` `{ text, bpm, id, name }` —— 库页点了「载入唱谱」，唱谱页收到后写进输入框、立刻解析
+- `scorelib:changed` —— 有人存/改/删了，库页重画列表
+
+**排序靠严格递增的时间戳。** `Date.now()` 只到毫秒，连存两条会撞在同一毫秒，
+「最近碰过的在最上面」就变成随机的。`stamp()` 检测到撞了就往后推 1ms。
 
 ---
 
@@ -531,6 +569,38 @@ Blob（webm/opus，约 30KB/s）
 
 **判定和录音互不依赖**：判定失败（例如只唱了半句、切不出音）时报告区隐藏，但录音面板仍然出现，用户照样能听、能存。这是把回放条从报告块里搬出来的原因。
 
+### 7.8 我的谱：存 → 召回
+
+```
+【存】
+唱谱页「存入我的谱」
+  ├─ findByText(当前文本) 命中 → toast 提示已存过，不重复存
+  ├─ fromId 有值（这张谱是从库里载入的）→ askConfirm「更新原来那张 / 另存一张」
+  ├─ askText 问名字（预填「原名字 改」或「1212 手写谱」）
+  └─ add() → localStorage 一个数组 → dispatch scorelib:changed
+
+库页「＋ 把当前草稿存进来」
+  └─ 读 localStorage 的 eartrainer.melody.text / .bpm，其余同上
+
+【召回】
+库页「载入唱谱」
+  ├─ dispatch scorelib:load（同步，唱谱页当场接住）
+  │    └─ melody.adoptDraft：写 textarea → 立刻落盘草稿 → doParse() → 记住 fromId
+  └─ goTab("melody") 再切页面（顺序反了会让 onEnter 先跑、看到的还是旧谱）
+
+【试听】
+库页「▶」
+  └─ parseJianpu → suggestShift → buildDemoEvents → piano.voiceAt 一次性排程
+     播放中按钮变「■」，播完自动复位；不做暂停（回放/暂停是唱谱页的事）
+```
+
+**先 dispatch 再切页**：`goTab` 会触发 `melody.onEnter()`，而 `onEnter` 只在
+`score` 为空时才解析。所以必须先让 `adoptDraft` 把谱子和 `score` 准备好，切过去
+时 `onEnter` 只做收尾。
+
+**覆盖时的名字不只是「改内容」**：`overwrite()` 保留 id 和名字，只换文本与速度，
+所以库里那条的历史位置和日后引用都不断。
+
 ---
 
 ## 8. 状态与时间基准
@@ -600,7 +670,8 @@ session = {
 | 今日统计 | `localStorage: st-stats-v1` | 按日期自动作废 |
 | 自定义节奏型 | `localStorage: eartrainer.rhythm.text` | 长期 |
 | 节奏难度 | `localStorage: eartrainer.rhythm.level` | 长期 |
-| 唱谱草稿 | `localStorage: eartrainer.melody.text` + `.bpm` | 停手 300ms 落盘；下次启动 `readDraft()` 读回 |
+| 唱谱草稿（只有一份） | `localStorage: eartrainer.melody.text` + `.bpm` | 停手 300ms 落盘；下次启动 `readDraft()` 读回 |
+| 我的谱（多份） | `localStorage: eartrainer.scorelib`（一个 JSON 数组） | 手动「存入」才写；上限 200 条，满了拒绝新增而不是静默删 |
 | 当前录音 | 内存（Blob） | 换谱 / 重新录制 / 删除即从面板上摘掉 |
 | 录过的音 | IndexedDB `eartrainer-takes`（meta + blobs 两个 store） | 每录一段自动写入，上限 50 条，超出删最旧；可在列表里改名、导出、删 |
 
@@ -641,11 +712,12 @@ session = {
 | `test/melody-free.test.mjs` | 切音、对齐、定调、漏唱、多唱、只唱半句、低八度误判 | 41 | `npm run test:free` |
 | `test/score-play.test.mjs` | 连音符合并与跨小节、错连警告、力度分档、切分不压正拍、事件时间轴与移调 | 40 | `npm run test:play` |
 | `test/rhythm-core.test.mjs` | 时值换算、休止与延长、三连音、拍数校验、错误文案、难度库 | 106 | `npm run test:rhythm` |
+| `test/score-lib.test.mjs` | 我的谱的存取、重名编号、覆盖不多出一条、查重、坏数据、容量上限 | 51 | `npm run test:lib` |
 
 **测试的边界划在「纯逻辑」和「UI」之间**：
 
 - 判定规则、解析、时间轴换算 → 全部进 L1 纯逻辑层，node 直跑，不依赖 Electron
-- UI 交互（画布绘制、按钮状态、录制流程）→ 没有自动化测试，改动后起真窗口手工点七个 tab
+- UI 交互（画布绘制、按钮状态、录制流程）→ 没有自动化测试，改动后起真窗口手工点八个 tab
 
 第二条不是偷懒。给画布和麦克风写 UI 测试要引 Playwright + 伪造音频设备，维护成本高于收益；实际做法是改完用 CDP 驱动真窗口跑一遍关键路径（见 DEVELOPMENT.md 调试备忘）。
 
@@ -673,7 +745,10 @@ session = {
 4. **接进外壳**：`app.js` 里 `initScale(...)`，在 tab 切换处加 `onEnter` / `onLeave`。
 5. **处理设备状态**：需要麦克风就在 `onEnter` 和麦克风开关回调里更新按钮可用性。
 6. **手机端降级**：如果依赖麦克风或 IPC，在 `app.js` 的 `if (!isDesktop)` 块里隐藏入口。
-7. **验证**：跑四组测试 + 起真窗口点一遍新 tab，切走再切回，看声音有没有停。
+7. **验证**：跑六组测试 + 起真窗口点一遍新 tab，切走再切回，看声音有没有停。
+
+**要跳 tab 就用 `switchTab(name)`**，别去模拟点击导航按钮。`switchTab` 已经统一处理了
+「离开上一页要停声音」和「进入这一页要初始化」，绕过它就会漏掉其中一半。
 
 ---
 
@@ -687,6 +762,7 @@ session = {
 | 试听与录制不能同时 | 发声期间 `Tuner.gate()` 屏蔽拾音 | 加「戴耳机」开关，让扬声器静音只走耳机 |
 | 节奏只支持 4/4 | 拍点行、绘制、预备拍、判定窗口都按 4 拍写死 | 需要改成按拍号参数化 |
 | 唱谱音符要手工输入 | 没做图片谱 OCR | 需要接入谱面识别 |
+| 我的谱只在本机 | 存在 `localStorage`，按 `userData` 隔离 | 要跨机器就导出文本；也能改成落盘到 `%APPDATA%` |
 | 只打包过 Windows x64 | 未在 Mac / Linux 上验证 | electron-builder 支持，但音频与协议行为要重测 |
 | 没有代码签名 | 证书成本 | 购买证书后配 `win.certificateFile` |
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, session, shell, protocol, Menu, Tray, nativeImage, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, session, shell, protocol, Menu, Tray, nativeImage, dialog, clipboard } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const http = require("http");
@@ -523,6 +523,15 @@ ipcMain.handle("scores:open-folder", (e, cat) => {
   const dir = path.join(SCORES, SCORE_CATS.includes(cat) ? cat : "");
   ensureScoreDirs();
   shell.openPath(dir);
+});
+
+/* ---------------- 剪贴板 ---------------- */
+
+// 渲染进程的 navigator.clipboard 在窗口没焦点时会被拒（NotAllowedError），
+// execCommand("copy") 在新版 Chromium 里也不可靠。主进程的 clipboard 不挑焦点。
+ipcMain.handle("clip:copy", (e, text) => {
+  clipboard.writeText(String(text ?? ""));
+  return true;
 });
 
 /* ---------------- 录音文件 ---------------- */

@@ -11,6 +11,7 @@
 
 import { createTakePlayer } from "./take-player.js";
 import { listTakes, addTake, getTakeBlob, removeTake, renameTake } from "./take-store.js";
+import { askText, askConfirm } from "./shared.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -196,7 +197,7 @@ export function createTakePanel({ toast, isDesktop, meta }) {
 
   async function deleteCurrent() {
     if (!take) return;
-    if (!window.confirm("从列表里删掉这段录音？")) return;
+    if (!(await askConfirm({ title: "删掉这段录音？", message: "只是从列表里去掉，不会动别的。" }))) return;
     if (take.savedId) await removeTake(take.savedId);
     drop();
     await renderList();
@@ -310,7 +311,12 @@ export function createTakePanel({ toast, isDesktop, meta }) {
   }
 
   async function renameCached(item) {
-    const next = window.prompt("给这条录音起个名字（留空 = 按时间显示）", item.label || "");
+    const next = await askText({
+      title: "给这条录音起个名字",
+      message: "留空就按时间显示。导出成文件时也用这个名字。",
+      value: item.label || "",
+      placeholder: "比如：0912 小星星 第三遍",
+    });
     if (next === null) return;          // 取消
     const updated = await renameTake(item.id, next);
     if (!updated) {
@@ -338,7 +344,7 @@ export function createTakePanel({ toast, isDesktop, meta }) {
   }
 
   async function deleteCached(item) {
-    if (!window.confirm("删除这条录音？")) return;
+    if (!(await askConfirm({ title: `删掉这段录音？`, message: "删掉之后不能恢复。", danger: true, okText: "删除" }))) return;
     if (player.key === item.id) player.unload();
     await removeTake(item.id);
     if (rowState.id === item.id) rowState = { id: null, playing: false };
