@@ -1,15 +1,16 @@
-/* 录音缓存：IndexedDB
+/* 录音库：IndexedDB
  *
+ * 每录完一段就自动存一条，列表里累积，几天前的也还在。
  * 元数据和音频分两个 store 存：列表页只读元数据，不去反序列化几十 MB 的 Blob。
- * 上限 20 条，超出按时间删最旧的。拿不到 IndexedDB（隐私模式之类）时
- * 所有方法都返回失败，界面据此禁用「存到缓存」，不影响录音与判定。
+ * 上限 50 条，超出按时间删最旧的。拿不到 IndexedDB（隐私模式之类）时
+ * 所有方法都返回失败，界面改为提示「保存为文件」，不影响录音与判定。
  */
 
 const DB_NAME = "eartrainer-takes";
 const DB_VERSION = 1;
 const META = "meta";
 const BLOBS = "blobs";
-export const MAX_TAKES = 20;
+export const MAX_TAKES = 50;
 
 let dbPromise = null;
 
@@ -73,7 +74,7 @@ export async function listTakes() {
 }
 
 /**
- * @param {{blob: Blob, duration: number, scoreText?: string, shift?: number, summary?: object}} take
+ * @param {{blob: Blob, duration: number, scoreText?: string, shift?: number, summary?: object, label?: string}} take
  * @returns {Promise<object|null>} 存下来的元数据；失败返回 null
  */
 export async function addTake(take) {
@@ -90,6 +91,7 @@ export async function addTake(take) {
     scoreText: (take.scoreText || "").slice(0, 200),
     shift: take.shift || 0,
     summary: take.summary || null,
+    label: (take.label || "").slice(0, 40),
   };
 
   try {
@@ -147,5 +149,25 @@ export async function removeTake(id) {
     return await done;
   } catch {
     return false;
+  }
+}
+
+/** 改备注名。只动 meta；空字符串 = 清掉备注，回到按时间显示 */
+export async function renameTake(id, label) {
+  const db = await openDb();
+  if (!db) return null;
+  try {
+    const { meta, done } = tx(db, "readwrite");
+    const item = await reqDone(meta.get(id));
+    if (!item) {
+      await done;
+      return null;
+    }
+    item.label = (label || "").trim().slice(0, 40);
+    meta.put(item);
+    if (!(await done)) return null;
+    return item;
+  } catch {
+    return null;
   }
 }

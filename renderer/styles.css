@@ -1373,11 +1373,20 @@ select:disabled { opacity: .38; cursor: not-allowed; }
 .ml-take-meta.saved { color: var(--good); }
 .ml-take-meta.bad { color: var(--warn); }
 
-.ml-take-list { display: flex; flex-direction: column; gap: 6px; }
+/* 列表可能几十条，给个固定高度自己滚，别把页面撑成三千像素 */
+.ml-take-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
 .ml-take-row {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   padding: 8px 10px;
   font-size: 12.5px;
   background: var(--panel-2);
@@ -1387,7 +1396,8 @@ select:disabled { opacity: .38; cursor: not-allowed; }
 .ml-take-row.playing { border-color: var(--accent); }
 .ml-take-when { font-variant-numeric: tabular-nums; color: var(--text); }
 .ml-take-dur { color: var(--dim-2); font-variant-numeric: tabular-nums; }
-.ml-take-grow { flex: 1; color: var(--dim); }
+.ml-take-grow { flex: 1; min-width: 140px; color: var(--dim); overflow-wrap: anywhere; }
+.ml-take-label { color: var(--text); font-weight: 600; }
 
 .ml-verdict {
   display: flex;

@@ -268,7 +268,7 @@
         <div class="ml-block" id="mlTakeBlock" hidden>
           <div class="ml-block-head">
             <h3>⑤ 录音</h3>
-            <span class="hint">整段回放，听后决定存不存</span>
+            <span class="hint">录完自动进下方列表，不用手动保存</span>
           </div>
 
           <div class="ml-take" id="mlTakeBar">
@@ -281,7 +281,6 @@
             </div>
             <div class="ml-take-line">
               <span class="ml-take-meta" id="mlTakeMeta"></span>
-              <button class="btn sm ghost" id="btnMlTakeCache">存到缓存</button>
               <button class="btn sm ghost" id="btnMlTakeFile">保存为文件</button>
               <button class="btn sm ghost" id="btnMlTakeDel">删除</button>
             </div>
@@ -295,8 +294,8 @@
 
         <div class="ml-block" id="mlStoreBlock" hidden>
           <div class="ml-block-head">
-            <h3>已存录音</h3>
-            <span class="hint">存在本机应用数据里，重启后还在</span>
+            <h3>录过的音</h3>
+            <span class="hint">存在本机，重启还在；最多 50 条，超了自动删最旧的</span>
           </div>
           <div class="ml-take-list" id="mlTakeList"></div>
         </div>

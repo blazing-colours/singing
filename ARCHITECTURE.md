@@ -226,8 +226,8 @@ renderer/
   melody.js            867  唱谱评测的界面：谱子 / 定调 / 试听 / 报告
   take-recorder.js     113  录音采集（MediaRecorder），只交 Blob
   take-player.js       207  录音回放（单个 <audio>），支持整段与分段
-  take-store.js        151  IndexedDB 缓存，元数据与音频分开存
-  take-panel.js        379  录音面板：回放 / 存缓存 / 存文件 / 删除 / 列表
+  take-store.js        173  IndexedDB 录音库，元数据与音频分开存
+  take-panel.js        421  录音面板：回放 / 自动入库 / 列表 / 改名 / 导出 / 删除
   float.html/js/css    220  悬浮窗（独立渲染进程）
 test/
   pitch-accuracy.mjs       合成正弦波验证 YIN 精度
@@ -343,8 +343,8 @@ SOLFEGE / NOTE_NAMES / INTERVAL_NAMES
 |---|---|---|
 | `take-recorder.js` | MediaRecorder 开关、收集分片、给出 Blob | `start(stream)` / `stop()` / `discard()` |
 | `take-player.js` | 一个 `<audio>` 的加载、播放、暂停、分段 | `load(blob, key, fallback)` / `play({from,to})` / `pause` / `stop` / `unload` / `onTick` / `onEnd` |
-| `take-store.js` | IndexedDB 读写，元数据与音频分两个 store | `listTakes` / `addTake` / `getTakeBlob` / `removeTake` |
-| `take-panel.js` | 录音面板：回放条、保存/删除按钮、已存列表 | `set(audio)` / `drop()` / `refresh()` / `stop()` / `playSegment(from,dur)` |
+| `take-store.js` | IndexedDB 读写，元数据与音频分两个 store | `listTakes` / `addTake` / `getTakeBlob` / `removeTake` / `renameTake` |
+| `take-panel.js` | 录音面板：回放条、自动入库、录音列表 | `set(audio)` / `drop()` / `refresh()` / `stop()` / `playSegment(from,dur)` |
 
 两个设计点：
 
@@ -478,14 +478,16 @@ buildDemoEvents(score, { bpm, shift })
    │ take-recorder：MediaRecorder 开录
    ▼
 Blob（webm/opus，约 30KB/s）
-   │ melody.js 在判定前先交给 takePanel.set()
+   │ melody.js 在判定之后交给 takePanel.set()（顺序不能反，见下）
    ├──► take-player：load(blob) → 整段回放 / 点某个音只放一段
-   ├──► take-store.addTake()：元数据进 meta store，Blob 进 blobs store（上限 20 条）
+   ├──► take-store.addTake()：元数据进 meta store，Blob 进 blobs store（上限 50 条）
    └──► IPC rec:save：主进程弹保存对话框，写 .webm
 
-缓存列表在进页面时拉一次（takePanel.refresh → listTakes）
-删除：缓存条目连 meta 带 blob 一起删；已存到磁盘的文件不动（那是用户的文件）
+每录一段自动 addTake，不需要用户点保存；列表在进页面时拉一次（takePanel.refresh → listTakes）
+删除：一条记录连 meta 带 blob 一起删；已导出到磁盘的文件不动（那是用户的文件）
 ```
+
+**判定先于入库**：`takePanel.set()` 入库时会通过 `meta()` 回调读 `melody.js` 里的 `lastResult.summary`。所以 `analyzeFree` 必须在 `set()` 之前跑完，否则这条录音存进去的会是上一次的判定结果（第一条则是 null）。
 
 **判定和录音互不依赖**：判定失败（例如只唱了半句、切不出音）时报告区隐藏，但录音面板仍然出现，用户照样能听、能存。这是把回放条从报告块里搬出来的原因。
 
@@ -558,8 +560,8 @@ session = {
 | 今日统计 | `localStorage: st-stats-v1` | 按日期自动作废 |
 | 自定义节奏型 | `localStorage: eartrainer.rhythm.text` | 长期 |
 | 节奏难度 | `localStorage: eartrainer.rhythm.level` | 长期 |
-| 当前录音 | 内存（Blob） | 换谱 / 重新录制 / 删除即丢弃 |
-| 已存录音 | IndexedDB `eartrainer-takes`（meta + blobs 两个 store） | 上限 20 条，超出删最旧；可随时删 |
+| 当前录音 | 内存（Blob） | 换谱 / 重新录制 / 删除即从面板上摘掉 |
+| 录过的音 | IndexedDB `eartrainer-takes`（meta + blobs 两个 store） | 每录一段自动写入，上限 50 条，超出删最旧；可在列表里改名、导出、删 |
 
 **打包后曲谱路径必须走到 userData**：`__dirname` 在 asar 内部是只读的，`mkdirSync` 会抛 `EROFS`。这个错误只在打包后出现，开发环境测不到。
 

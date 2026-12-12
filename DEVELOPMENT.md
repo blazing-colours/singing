@@ -37,8 +37,8 @@ renderer/
   melody.js              唱谱评测的界面：谱子 / 定调 / 试听 / 报告
   take-recorder.js       录音采集（MediaRecorder），只交 Blob
   take-player.js         录音回放（单个 <audio>），整段与分段
-  take-store.js          录音缓存：IndexedDB，元数据与音频分开存
-  take-panel.js          录音面板：回放 / 存缓存 / 存文件 / 删除 / 列表
+  take-store.js          录音库：IndexedDB，元数据与音频分开存
+  take-panel.js          录音面板：回放 / 自动入库 / 列表 / 改名 / 导出 / 删除
   float.html/js/css      桌面悬浮窗
 test/pitch-accuracy.mjs  音高检测精度自测
 test/melody-core.test.mjs 简谱解析、移调、试听时间轴自测
@@ -269,11 +269,15 @@ YIN 在人声上会把音判低一个八度，换声区、气声尤其明显。�
 
 录音不放在 `melody.js` 里，拆成四个文件（见目录）。改这块之前有几件事值得知道。
 
-**一个播放器，不是两个。** 当前录音和「已存录音」列表里的条目共用 `take-player.js` 里的同一个 `<audio>`，靠 `key`（`"current"` 或缓存 id）区分来源。不这么做的话，从列表点一条再点另一条，前一条会继续响。
+**一个播放器，不是两个。** 当前录音和「录过的音」列表里的条目共用 `take-player.js` 里的同一个 `<audio>`，靠 `key`（`"current"` 或缓存 id）区分来源。不这么做的话，从列表点一条再点另一条，前一条会继续响。
 
-**缓存用 IndexedDB，不用 localStorage。** 一段 30 秒的录音约 1MB，localStorage 存 Blob 要先转 base64，体积再涨三分之一，而且同步写入会卡界面。`take-store.js` 把元数据和音频分两个 store：列表页只 `getAll` 元数据，不去反序列化音频。
+**录完就入库，不留悬念。** `takePanel.set(audio)` 里直接 `addTake`，不需要用户点「存到缓存」。这里曾经是手动存的：用户录第二遍时第一遍就没了（面板只认「一段录音」，`drop()` 一调就清空）。列表才是工作对象，当前录音只是它的一条。
 
-**上限 20 条**，超出按时间删最旧的。缓存是「先存着，回头再听」，不是归档；真要留就另存为文件。
+**入库必须在判定之后。** `addTake` 的 `summary` 来自 `meta()` 回调，读的是 `melody.js` 的 `lastResult`。`finishRecording` 里先 `analyzeFree` 再 `takePanel.set(audio)`；顺序反了，存进去的就是上一次的判定。
+
+**缓存用 IndexedDB，不用 localStorage，也不用 SQLite。** 一段 30 秒的录音约 1MB，localStorage 存 Blob 要先转 base64，体积再涨三分之一，而且同步写入会卡界面。SQLite 要主进程挂原生模块，打破「运行时零 npm 依赖 + portable 单文件」的设定，而且手机通过 HTTP 访问时用不了（库在电脑上）。IndexedDB 事务、索引、异步都够用。`take-store.js` 把元数据和音频分两个 store：列表页只 `getAll` 元数据，不去反序列化音频。
+
+**上限 50 条**，超出按时间删最旧的（`prune` 连 meta 带 blob 一起删，不留孤儿）。列表超过约 340px 高就在块内滚，别把整页撑长。
 
 **webm 没有时长。** MediaRecorder 产出的文件常常 `audio.duration === Infinity`，直接拿它算进度会得到 `NaN`。`take-player.js` 的处理是：把 `currentTime` 顶到 `1e101` 触发 Chromium 重算，读回真实时长后归零；拿不到就用录音时的墙钟秒数兜底。
 

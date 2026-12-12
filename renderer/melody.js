@@ -364,19 +364,21 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
     // 音频就是录制的原始时间轴，回放不用跳过任何偏移
     const audio = await recorder.stop();
+
+    // 先判定再交给面板：面板入库时要通过 meta() 读 lastResult 里的 summary，
+    // 顺序反过来就会把上一次（或 null）的判定结果存进这条录音。
+    const result = analyzeFree(recTrack, score, { shift });
+    if (!result.ok) lastResult = null;
+    else lastResult = result;
+
     takePanel.set(audio);
 
-    const result = analyzeFree(recTrack, score, { shift });
-
     if (!result.ok) {
-      lastResult = null;
       el.recHint.textContent = result.error;
       el.recHint.className = "ml-rec-hint bad";
       el.reportBlock.hidden = true;
       return;
     }
-
-    lastResult = result;
 
     el.recHint.textContent = `录了 ${recSec.toFixed(1)} 秒，识别到 ${result.sungCount} 个音`;
     el.recHint.className = "ml-rec-hint live";
