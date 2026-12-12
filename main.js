@@ -524,3 +524,27 @@ ipcMain.handle("scores:open-folder", (e, cat) => {
   ensureScoreDirs();
   shell.openPath(dir);
 });
+
+/* ---------------- 录音文件 ---------------- */
+
+// 渲染层把整段录音作为字节数组送过来，这里只负责选路径 + 落盘。
+// 返回保存后的绝对路径，用户取消返回 null。
+ipcMain.handle("rec:save", async (e, payload) => {
+  const win = BrowserWindow.fromWebContents(e.sender) || mainWin;
+  const suggested = path.basename(String(payload?.name || "唱谱录音.webm"));
+  const ext = path.extname(suggested).replace(".", "") || "webm";
+
+  const res = await dialog.showSaveDialog(win, {
+    title: "保存录音",
+    defaultPath: path.join(app.getPath("music"), suggested),
+    filters: [{ name: "音频", extensions: [ext] }],
+  });
+  if (res.canceled || !res.filePath) return null;
+
+  try {
+    await fs.promises.writeFile(res.filePath, Buffer.from(payload.bytes));
+    return res.filePath;
+  } catch {
+    return null;
+  }
+});

@@ -1336,6 +1336,59 @@ select:disabled { opacity: .38; cursor: not-allowed; }
 
 .ml-report { display: flex; flex-direction: column; gap: 10px; }
 
+/* 整段录音回放 + 保存/删除 */
+.ml-take {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ml-take-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ml-progress-grow {
+  flex: 1;
+  min-width: 140px;
+  margin-top: 0;
+}
+.ml-take-time {
+  font-size: 12px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ml-take-meta {
+  flex: 1;
+  min-width: 120px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.ml-take-meta.saved { color: var(--good); }
+.ml-take-meta.bad { color: var(--warn); }
+
+.ml-take-list { display: flex; flex-direction: column; gap: 6px; }
+.ml-take-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ml-take-row.playing { border-color: var(--accent); }
+.ml-take-when { font-variant-numeric: tabular-nums; color: var(--text); }
+.ml-take-dur { color: var(--dim-2); font-variant-numeric: tabular-nums; }
+.ml-take-grow { flex: 1; color: var(--dim); }
+
 .ml-verdict {
   display: flex;
   align-items: baseline;

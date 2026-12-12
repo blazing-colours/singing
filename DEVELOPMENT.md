@@ -1,6 +1,6 @@
 # 开发说明
 
-面向要改这份代码的人。使用说明见 [README.md](README.md)。
+面向要改这份代码的人。使用说明见 [README.md](README.md)，技术栈与架构分层见 [ARCHITECTURE.md](ARCHITECTURE.md)；本文只写「改这里之前必须先知道的原因」和踩过的坑。
 
 ## 环境
 
@@ -34,7 +34,11 @@ renderer/
   rhythm-core.js         节奏型：写法解析 / 难度库（纯数据，node 可测）
   rhythm.js              节奏谱渲染 + 音频调度 + 敲击判定
   melody-core.js         唱谱评测的纯逻辑：简谱解析 / 移调 / 对齐判定
-  melody.js              唱谱评测的界面与录制
+  melody.js              唱谱评测的界面：谱子 / 定调 / 试听 / 报告
+  take-recorder.js       录音采集（MediaRecorder），只交 Blob
+  take-player.js         录音回放（单个 <audio>），整段与分段
+  take-store.js          录音缓存：IndexedDB，元数据与音频分开存
+  take-panel.js          录音面板：回放 / 存缓存 / 存文件 / 删除 / 列表
   float.html/js/css      桌面悬浮窗
 test/pitch-accuracy.mjs  音高检测精度自测
 test/melody-core.test.mjs 简谱解析、移调、试听时间轴自测
@@ -260,6 +264,22 @@ YIN 在人声上会把音判低一个八度，换声区、气声尤其明显。�
 自由唱没有固定时间轴，`n.start × spb` 算不出你当时唱到第几秒。所以 `analyzeFree` 在每个配对成功的音上带出 `at`（这个音被切出来的实际起点）和 `dur`，回放用它定位。
 
 这也是「重新解析谱子要丢弃旧录音」的原因：谱子换了，`at` 全废，点音符会听到风马牛不相及的一段。
+
+## 录音：回放、缓存与文件
+
+录音不放在 `melody.js` 里，拆成四个文件（见目录）。改这块之前有几件事值得知道。
+
+**一个播放器，不是两个。** 当前录音和「已存录音」列表里的条目共用 `take-player.js` 里的同一个 `<audio>`，靠 `key`（`"current"` 或缓存 id）区分来源。不这么做的话，从列表点一条再点另一条，前一条会继续响。
+
+**缓存用 IndexedDB，不用 localStorage。** 一段 30 秒的录音约 1MB，localStorage 存 Blob 要先转 base64，体积再涨三分之一，而且同步写入会卡界面。`take-store.js` 把元数据和音频分两个 store：列表页只 `getAll` 元数据，不去反序列化音频。
+
+**上限 20 条**，超出按时间删最旧的。缓存是「先存着，回头再听」，不是归档；真要留就另存为文件。
+
+**webm 没有时长。** MediaRecorder 产出的文件常常 `audio.duration === Infinity`，直接拿它算进度会得到 `NaN`。`take-player.js` 的处理是：把 `currentTime` 顶到 `1e101` 触发 Chromium 重算，读回真实时长后归零；拿不到就用录音时的墙钟秒数兜底。
+
+**判定失败也要能听。** 报告区在 `analyzeFree` 不 ok 时是隐藏的，但录音面板是独立的一块（`#mlTakeBlock`，在结果上方），所以只唱了半句、切不出音的情况下，用户照样能回放和保存。别把回放条塞回报告块里。
+
+**另存为文件走 IPC。** 渲染层拿不到 `fs`，`window.desktop.saveRecording(name, bytes)` 把 `Uint8Array` 送到主进程，主进程弹 `dialog.showSaveDialog` 再写盘。用户取消时 IPC 返回 `null`，界面上什么都不该发生。手机端没有这个 API，退化成 `<a download>`。
 
 ## 数据存储
 

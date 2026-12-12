@@ -24,4 +24,7 @@ contextBridge.exposeInMainWorld("desktop", {
   addScores: (cat) => ipcRenderer.invoke("scores:add", cat),
   deleteScore: (cat, id) => ipcRenderer.invoke("scores:delete", { cat, id }),
   openScoresFolder: (cat) => ipcRenderer.invoke("scores:open-folder", cat),
+
+  // 录音文件：bytes 是 Uint8Array，返回保存路径或 null（取消）
+  saveRecording: (name, bytes) => ipcRenderer.invoke("rec:save", { name, bytes }),
 });

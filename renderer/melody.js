@@ -8,6 +8,9 @@ import {
   keyLabelAfterShift, midiToLabel, analyzeFree, segmentTrack,
   buildDemoEvents,
 } from "./melody-core.js";
+import { createTakeRecorder } from "./take-recorder.js";
+import { createTakePanel } from "./take-panel.js";
+import { isDesktop } from "./shared.js";
 
 const RANGE_LOW = 36;    // C2
 const RANGE_HIGH = 84;   // C6
@@ -58,12 +61,20 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   let recStartAt = 0;          // performance.now()
   let recTimer = 0;            // 录制中刷新状态的 interval
   let recUnsub = null;
-  let recorder = null;
-  let recChunks = [];
-  let lastAudio = null;        // { url, offset }
   let lastResult = null;       // 上一次 analyzeFree 的结果，回放要用里面的 at
-  let audioEl = null;
-  let audioStopTimer = 0;
+
+  // 录音拆三段：采集 take-recorder.js / 回放与存储 take-panel.js / 缓存 take-store.js。
+  // 这里只留采集入口，录音之后的事全归面板。
+  const recorder = createTakeRecorder();
+  const takePanel = createTakePanel({
+    toast,
+    isDesktop,
+    meta: () => ({
+      scoreText: el.text.value,
+      shift,
+      summary: lastResult?.summary || null,
+    }),
+  });
 
   // 示范播放的会话。暂停不靠 AudioContext.suspend()（那会把麦克风一起冻住），
   // 而是记住播到第几秒、停掉已排程的 osc，续播时从 seek 重新排。
@@ -110,7 +121,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     const parsed = parseJianpu(el.text.value);
 
     // 谱子变了，上一次录的音就对不上了
-    dropLastAudio();
+    takePanel.drop();
     clearPaint();
 
     if (!parsed.ok) {
@@ -278,70 +289,6 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     recTrack.push({ t, freq: freq && freq > 0 ? freq : 0, clarity });
   }
 
-  function startMediaRecorder() {
-    recChunks = [];
-    recorder = null;
-    const stream = tuner.stream;
-    if (!stream || typeof MediaRecorder === "undefined") return;
-    try {
-      recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size) recChunks.push(e.data);
-      };
-      recorder.start();
-    } catch {
-      recorder = null;   // 回放不可用，但判定照常
-    }
-  }
-
-  function stopMediaRecorder(offsetSec = 0) {
-    if (!recorder || recorder.state === "inactive") {
-      recorder = null;
-      return;
-    }
-    const r = recorder;
-    recorder = null;
-    r.onstop = () => {
-      try {
-        const blob = new Blob(recChunks, { type: r.mimeType || "audio/webm" });
-        recChunks = [];
-        if (lastAudio?.url) URL.revokeObjectURL(lastAudio.url);
-        lastAudio = { url: URL.createObjectURL(blob), offset: offsetSec };
-      } catch {
-        lastAudio = null;
-      }
-    };
-    r.stop();
-  }
-
-  /** 中断时丢掉录音，什么都不留 */
-  function discardMediaRecorder() {
-    if (recorder && recorder.state !== "inactive") {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      try {
-        recorder.stop();
-      } catch {
-        /* 已经停了 */
-      }
-    }
-    recorder = null;
-    recChunks = [];
-  }
-
-  /** 换谱子就把旧录音作废，否则点音符回放会听到上一次、位置还对不上 */
-  function dropLastAudio() {
-    if (lastAudio?.url) URL.revokeObjectURL(lastAudio.url);
-    lastAudio = null;
-    if (audioEl) {
-      try {
-        audioEl.pause();
-        audioEl.removeAttribute("src");
-      } catch {
-        /* 忽略 */
-      }
-    }
-  }
 
   function startRecording() {
     if (!score || isRecording) return;
@@ -354,7 +301,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     el.reportBlock.hidden = true;
     recTrack = [];
     lastResult = null;
-    dropLastAudio();
+    takePanel.drop();
     // 开唱就闭嘴：示范音还在响的话会把你的音高一起录进去
     demoStop();
 
@@ -368,7 +315,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     isRecording = true;
     recUnsub = tuner.onPitch(onRecPitch);
     refreshRecButton();
-    startMediaRecorder();
+    recorder.start(tuner.stream);
 
     el.recHint.textContent = "正在录，照谱唱，唱完点「停止」";
     el.recHint.className = "ml-rec-hint rec";
@@ -398,7 +345,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     finishRecording();
   }
 
-  function finishRecording() {
+  async function finishRecording() {
     const recSec = (performance.now() - recStartAt) / 1000;
     isRecording = false;
     stopCapture();
@@ -411,21 +358,25 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     if (frames < 8 || recSec < 0.5) {
       el.recHint.textContent = "录得太短，或者没采到声音。检查麦克风再试一次";
       el.recHint.className = "ml-rec-hint bad";
+      recorder.discard();
       return;
     }
 
     // 音频就是录制的原始时间轴，回放不用跳过任何偏移
-    stopMediaRecorder(0);
+    const audio = await recorder.stop();
+    takePanel.set(audio);
 
     const result = analyzeFree(recTrack, score, { shift });
-    lastResult = result;
 
     if (!result.ok) {
+      lastResult = null;
       el.recHint.textContent = result.error;
       el.recHint.className = "ml-rec-hint bad";
       el.reportBlock.hidden = true;
       return;
     }
+
+    lastResult = result;
 
     el.recHint.textContent = `录了 ${recSec.toFixed(1)} 秒，识别到 ${result.sungCount} 个音`;
     el.recHint.className = "ml-rec-hint live";
@@ -437,7 +388,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     stopCapture();
     clearInterval(recTimer);
     recTimer = 0;
-    discardMediaRecorder();
+    recorder.discard();
     el.progressBar.style.width = "0%";
     el.recHint.textContent = "已中断";
     el.recHint.className = "ml-rec-hint";
@@ -623,6 +574,9 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
       return;
     }
 
+    // 参考旋律和录音回放不要同时响
+    takePanel.stop();
+
     // 谱子、移调、速度任一变了，旧时间轴就作废
     if (!demo || demo.key !== demoKey()) demo = demoBuild();
 
@@ -636,40 +590,18 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     await demoStart(demo.seek);
   }
 
-  /* ================= 回放 ================= */
+  /* ================= 单个音回放 ================= */
 
-  function playNoteAudio(index) {
-    if (!lastAudio || !lastResult) return false;
+  /** 点某个音：回放你当时唱的那一小段。音频与列表都归 takePanel */
+  async function playNoteAudio(index) {
+    if (!lastResult?.segs) return false;
 
-    // 自由唱没有固定时间轴，回放位置取这个音被切出来的实际起点
     const seg = lastResult.segs.find((s) => s.note.i === index);
     if (!seg || seg.at === null || seg.at === undefined) return false;
 
-    if (!audioEl) audioEl = new Audio();
-    if (audioEl.src !== lastAudio.url) {
-      audioEl.src = lastAudio.url;
-      audioEl.load();
-    }
-    clearTimeout(audioStopTimer);
-
-    const startAt = Math.max(0, lastAudio.offset + seg.at - 0.1);
-    const durMs = Math.max(450, (seg.dur || 0.6) * 1000 + 200);
-
-    const play = () => {
-      audioEl.currentTime = startAt;
-      audioEl.play().catch(() => {});
-      audioStopTimer = setTimeout(() => {
-        try {
-          audioEl.pause();
-        } catch {
-          /* 已经停了 */
-        }
-      }, durMs);
-    };
-
-    if (audioEl.readyState >= 1) play();
-    else audioEl.addEventListener("loadedmetadata", play, { once: true });
-    return true;
+    demoStop();
+    // 自由唱没有固定时间轴，回放位置取这个音被切出来的实际起点
+    return takePanel.playSegment(seg.at - 0.1, Math.max(0.45, (seg.dur || 0.6) + 0.2));
   }
 
   /* ================= 报告 ================= */
@@ -809,11 +741,11 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
       box.appendChild(line);
     }
 
-    if (includeHints && lastAudio) {
+    if (includeHints && takePanel.has) {
       const tip = document.createElement("div");
       tip.className = "ml-issue";
       tip.style.color = "var(--dim-2)";
-      tip.textContent = "点上面任意一个音，可以回放你当时唱的那一段。";
+      tip.textContent = "点上面任意一个音，可以回放你当时唱的那一段；整段在结果上方的「听整段」。";
       box.appendChild(tip);
     }
 
@@ -870,6 +802,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   });
   el.listen.addEventListener("click", toggleDemo);
 
+
   el.bpm.addEventListener("change", () => {
     el.bpm.value = String(readBpm());
     // 速度变了，时间轴要重排；正听着就停下，别让新旧两版混在一起
@@ -883,7 +816,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     if (isRecording) return;
 
     const idx = Number(cell.dataset.i);
-    if (playNoteAudio(idx)) {
+    const played = await playNoteAudio(idx);
+    if (played) {
       cell.classList.add("active");
       setTimeout(() => cell.classList.remove("active"), 300);
       return;
@@ -910,12 +844,14 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     } else {
       refreshRecButton();
     }
+    takePanel.refresh();
   }
 
   function onLeave() {
-    // 录制中：中断。试听中：把正在响的音掐掉，别串到别的模组
+    // 录制中：中断。试听 / 回放：停掉正在响的，别串到别的模组
     if (isRecording) abortRecording();
     demoStop();
+    takePanel.stop();
   }
 
   function onMicChange() {
