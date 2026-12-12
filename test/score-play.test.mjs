@@ -6,7 +6,7 @@
  *   2. 力度按小节拍位分档，切分音不要比正拍还响
  */
 
-import { parseJianpu } from "../renderer/jianpu-parse.js";
+import { parseJianpu, isKeyLine } from "../renderer/jianpu-parse.js";
 import { buildDemoEvents, beatVelocity, VEL } from "../renderer/score-play.js";
 
 let pass = 0;
@@ -133,6 +133,31 @@ console.log("发声：移调同时作用在事件上");
   const a = buildDemoEvents(s, { bpm: 60, shift: 0 }).events[0].midi;
   const b = buildDemoEvents(s, { bpm: 60, shift: 12 }).events[0].midi;
   eq("高八度", b - a, 12);
+}
+
+console.log("调号：单独一行、带拍号、升降号都认");
+{
+  eq("C 调", parseJianpu("1=C\n1 2 3").keyName, "C");
+  eq("G 调", parseJianpu("1=G\n1 2 3").keyName, "G");
+  eq("不写调号默认 C", parseJianpu("1 2 3").keyName, "C");
+  eq("降号调 bB", parseJianpu("1=bB\n1 2 3").keyName, "A#");
+  eq("升号调 #F", parseJianpu("1=#F\n1 2 3").keyName, "F#");
+
+  // 回归：`1=G 4/4` 是简谱的常见标题行写法。原来 KEY_RE 要求独占一行，
+  // 这一行会被拆成两个看不懂的 token 跳过，调号默默退回 C——整曲错五度
+  // 却不报错。现在应当认下调号，把拍号忽略掉。
+  const withMeter = parseJianpu("1=G 4/4\n5 6 7 1' | 2_ 3_ 4 -");
+  eq("带拍号也认 G 调", withMeter.keyName, "G");
+  eq("带拍号时音数不少", withMeter.notes.filter((n) => !n.rest).length, 7);
+  eq("调号行不产生 warning", withMeter.warnings, []);
+  eq("3/4 同样可以", parseJianpu("1=D 3/4\n1 2 3").keyName, "D");
+  eq("拍号写得不规范也行", parseJianpu("1=G 4 / 4\n1 2 3").keyName, "G");
+
+  ok("isKeyLine 认 1=G", isKeyLine("1=G"));
+  ok("isKeyLine 认 1=G 4/4", isKeyLine("1=G 4/4"));
+  ok("isKeyLine 认 1=bB", isKeyLine("1=bB"));
+  ok("isKeyLine 不认音符行", !isKeyLine("1 2 3"));
+  ok("isKeyLine 不认空行", !isKeyLine(""));
 }
 
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);

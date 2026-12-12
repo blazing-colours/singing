@@ -9,7 +9,7 @@
 
 import { toast, askText, askConfirm, copyText } from "./shared.js";
 import { createScoreLib, defaultScoreName } from "./score-lib.js";
-import { parseJianpu, suggestShift } from "./jianpu-parse.js";
+import { parseJianpu, suggestShift, isKeyLine } from "./jianpu-parse.js";
 import { buildDemoEvents } from "./score-play.js";
 
 // 按 id 取元素。注意别和 shared.js 的 $ 搞混：那个收的是选择器（"#xx"），
@@ -114,7 +114,8 @@ export function initScoreLib({ piano, goTab }) {
   /** 谱子开头一行，压成一行方便预览。跳过开头的调号行（1=C），那行认不出是哪首 */
   function previewOf(text) {
     const lines = text.split("\n").map((s) => s.trim()).filter(Boolean);
-    const body = lines.filter((s) => !/^1\s*=\s*[A-Ga-g][#b]?$/.test(s));
+    // 判定用解析器导出的那个，别在这里另写一份正则——两份写反过一次
+    const body = lines.filter((s) => !isKeyLine(s));
     const line = (body.length ? body : lines)[0] || "";
     return line.length > 46 ? line.slice(0, 46) + "…" : line;
   }
