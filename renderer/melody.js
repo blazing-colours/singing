@@ -5,9 +5,10 @@
 
 import {
   parseJianpu, toAbsolute, scoreRange, suggestShift,
-  keyLabelAfterShift, midiToLabel, analyzeFree, segmentTrack,
-  buildDemoEvents,
-} from "./melody-core.js";
+  keyLabelAfterShift, midiToLabel,
+} from "./jianpu-parse.js";
+import { buildDemoEvents } from "./score-play.js";
+import { analyzeFree, segmentTrack } from "./melody-core.js";
 import { createTakeRecorder } from "./take-recorder.js";
 import { createTakePanel } from "./take-panel.js";
 import { isDesktop } from "./shared.js";
@@ -21,6 +22,10 @@ const MIN_BPM = 40;
 const MAX_BPM = 160;
 
 const MAX_REC_SEC = 120;   // 自由唱没有固定长度，防止忘记停止
+
+// 手打的谱子存本地：关掉软件再开还是那张谱，不用重打
+const LS_TEXT = "eartrainer.melody.text";
+const LS_BPM = "eartrainer.melody.bpm";
 
 const $ = (id) => document.getElementById(id);
 
@@ -109,6 +114,34 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   function cellOf(index) {
     return el.notes.querySelector(`.ml-note[data-i="${index}"]`);
+  }
+
+  /* ================= 草稿：输入即存，进页面先读回来 ================= */
+
+  let draftTimer = 0;
+
+  function readDraft() {
+    try {
+      const t = localStorage.getItem(LS_TEXT);
+      if (t && t.trim()) el.text.value = t;
+      const b = Number(localStorage.getItem(LS_BPM));
+      if (Number.isFinite(b) && b > 0) el.bpm.value = String(Math.max(MIN_BPM, Math.min(MAX_BPM, b)));
+    } catch {
+      /* 隐私模式 / 存储被禁：当没有草稿，不影响打谱 */
+    }
+  }
+
+  /** 停手 300ms 再写，避免每敲一个字都落一次盘 */
+  function saveDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(LS_TEXT, el.text.value);
+        localStorage.setItem(LS_BPM, String(readBpm()));
+      } catch {
+        /* 存不进去也不该让打谱中断 */
+      }
+    }, 300);
   }
 
   /* ================= 解析 ================= */
@@ -496,7 +529,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
       const dur = evEnd - musicStart;
       if (dur < 0.06) continue;
 
-      const h = piano.voiceAt(ev.midi, AT + (musicStart - demo.seek), dur);
+      const h = piano.voiceAt(ev.midi, AT + (musicStart - demo.seek), dur, { vel: ev.vel });
       if (h) demo.nodes.push(h);
     }
 
@@ -519,15 +552,17 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
     // 谱面上的格子跟着亮，听的时候知道走到哪了
     let hi = -1;
+    let tie = 0;
     for (const ev of demo.events) {
       if (now >= ev.t0 && now < ev.t0 + ev.dur) {
         hi = ev.i;
+        tie = ev.tieCount || 0;
         break;
       }
     }
     if (hi !== demo.lastHi) {
       for (const c of el.notes.querySelectorAll(".ml-note.active")) c.classList.remove("active");
-      if (hi >= 0) cellOf(hi)?.classList.add("active");
+      for (let k = 0; hi >= 0 && k <= tie; k++) cellOf(hi + k)?.classList.add("active");
       demo.lastHi = hi;
     }
 
@@ -767,6 +802,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
     doParse();
   });
 
+  el.text.addEventListener("input", saveDraft);
+
   el.text.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -807,6 +844,7 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
 
   el.bpm.addEventListener("change", () => {
     el.bpm.value = String(readBpm());
+    saveDraft();
     // 速度变了，时间轴要重排；正听着就停下，别让新旧两版混在一起
     demoStop();
   });
@@ -864,6 +902,8 @@ export function initMelody({ piano, tuner, toast, getMicOn }) {
   // 而那个变量可能还没初始化。这里只给静态初值，等 onEnter / onMicChange 再刷新。
   el.rec.disabled = true;
   el.listen.disabled = true;
+
+  readDraft();
 
   return { onEnter, onLeave, onMicChange };
 }

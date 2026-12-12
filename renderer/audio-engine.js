@@ -4,6 +4,8 @@ import { midiToFreq } from "./theory.js";
 
 const SMOOTH_WINDOW = 5;
 
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
 export class Tuner {
   constructor() {
     this.ctx = null;
@@ -134,16 +136,26 @@ export class Piano {
    * 和 tone() 音色完全一致，区别是把节点句柄还给调用方 —— 试听要能暂停，
    * 就得在音还没播完时把这些 osc 停掉，而 tone() 是一次性排程、不回收句柄的。
    *
+   * 包络分三段，模拟击键而不是「响一下就没」：
+   *   起音  6–14ms 冲到峰值（软音起得更慢，但都不做渐入）
+   *   保持  峰值降到 sust，之后缓慢下漂，长音不会先响后闷
+   *   渐出  最后 9%–45%（跟时长成比例）指数收掉，松键的味道
+   *
    * @param {number} midi
    * @param {number} at ctx 绝对时间
    * @param {number} dur 秒
+   * @param {{vel?: number}} [opts] vel 0–1，轻重要影响音头速度和泛音多少
    * @returns {{oscs:Array<{osc:OscillatorNode, gain:GainNode}>, master:GainNode, at:number, end:number}|null}
    */
-  voiceAt(midi, at, dur = 1.4) {
+  voiceAt(midi, at, dur = 1.4, opts = {}) {
     const ctx = this.ctx;
     if (!ctx) return null;
 
     const freq = midiToFreq(midi);
+    const vel = clamp(opts.vel ?? 0.85, 0.15, 1);
+
+    // 音越高，高次泛音越少（真钢琴高音区接近纯正弦）；发力越轻也越闷
+    const hf = clamp(1 - (midi - 60) / 52, 0.12, 1) * (0.5 + 0.5 * vel);
 
     const partials = [
       { mult: 1, gain: 1.0, decay: 1.0 },
@@ -154,8 +166,13 @@ export class Piano {
     ];
 
     const master = ctx.createGain();
-    master.gain.value = 0.34;
+    master.gain.value = 0.30 * (0.62 + 0.38 * vel);
     master.connect(ctx.destination);
+
+    const attack = 0.006 + 0.008 * (1 - vel);
+    const release = clamp(dur * 0.28, 0.09, 0.45);
+    const holdEnd = Math.max(at + attack + 0.05, at + dur - release);
+    const span = Math.max(0.02, holdEnd - at - attack);
 
     const oscs = [];
     for (const p of partials) {
@@ -164,16 +181,20 @@ export class Piano {
       osc.frequency.value = freq * p.mult;
 
       const g = ctx.createGain();
-      const decay = dur * p.decay;
+      const peak = Math.max(0.0002, p.gain * (p.mult === 1 ? 1 : hf ** (p.mult - 1)));
+      const sus = peak * (0.34 + 0.18 * (1 - vel));
+      const decayEnd = at + attack + span * p.decay * 0.6;
 
       g.gain.setValueAtTime(0.0001, at);
-      g.gain.exponentialRampToValueAtTime(p.gain, at + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+      g.gain.exponentialRampToValueAtTime(peak, at + attack);
+      g.gain.exponentialRampToValueAtTime(sus, decayEnd);
+      g.gain.exponentialRampToValueAtTime(sus * 0.6, holdEnd);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
 
       osc.connect(g);
       g.connect(master);
       osc.start(at);
-      osc.stop(at + decay + 0.05);
+      osc.stop(at + dur + 0.02);
       oscs.push({ osc, gain: g });
     }
 
@@ -190,13 +211,14 @@ export class Piano {
    * @param {number} midi
    * @param {number} dur 秒
    * @param {number} delay 相对当前时间的延迟
+   * @param {{vel?: number}} [opts]
    * @returns {number} 结束时间戳（ctx 时间）
    */
-  async tone(midi, dur = 1.4, delay = 0) {
+  async tone(midi, dur = 1.4, delay = 0, opts = {}) {
     const ctx = await this.ready();
     if (ctx.state === "suspended") await ctx.resume();
 
-    const h = this.voiceAt(midi, ctx.currentTime + delay, dur);
+    const h = this.voiceAt(midi, ctx.currentTime + delay, dur, opts);
     return h ? h.end : ctx.currentTime + delay + dur;
   }
 

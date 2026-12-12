@@ -1,5 +1,6 @@
 // 自由唱模式自测：不跟节奏、不按时间对齐
-import { parseJianpu, segmentTrack, analyzeFree, alignByEdit } from "../renderer/melody-core.js";
+import { parseJianpu } from "../renderer/jianpu-parse.js";
+import { segmentTrack, analyzeFree, alignByEdit } from "../renderer/melody-core.js";
 
 let pass = 0;
 let fail = 0;

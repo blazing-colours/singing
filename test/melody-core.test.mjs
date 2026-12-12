@@ -4,9 +4,10 @@
 
 import {
   parseJianpu, toAbsolute, scoreRange, suggestShift,
-  keyLabelAfterShift, midiToLabel, median,
-  buildDemoEvents,
-} from "../renderer/melody-core.js";
+  keyLabelAfterShift, midiToLabel,
+} from "../renderer/jianpu-parse.js";
+import { buildDemoEvents } from "../renderer/score-play.js";
+import { median } from "../renderer/melody-core.js";
 
 let pass = 0;
 let fail = 0;

@@ -33,7 +33,9 @@ renderer/
   scores.js              曲谱列表与大图查看
   rhythm-core.js         节奏型：写法解析 / 难度库（纯数据，node 可测）
   rhythm.js              节奏谱渲染 + 音频调度 + 敲击判定
-  melody-core.js         唱谱评测的纯逻辑：简谱解析 / 移调 / 对齐判定
+  melody-core.js         唱谱判定：切音 / 对齐 / 定调（纯逻辑，node 可测）
+  jianpu-parse.js        唱谱输入：简谱文本 → 乐谱模型（纯逻辑）
+  score-play.js          唱谱输入：乐谱模型 → 发声事件（时值 / 连音 / 力度，纯逻辑）
   melody.js              唱谱评测的界面：谱子 / 定调 / 试听 / 报告
   take-recorder.js       录音采集（MediaRecorder），只交 Blob
   take-player.js         录音回放（单个 <audio>），整段与分段
@@ -43,6 +45,7 @@ renderer/
 test/pitch-accuracy.mjs  音高检测精度自测
 test/melody-core.test.mjs 简谱解析、移调、试听时间轴自测
 test/melody-free.test.mjs 自由唱：切音、序列对齐、定调自测
+test/score-play.test.mjs 连音符合并、力度分档、事件时间轴自测
 test/rhythm-core.test.mjs 节奏型写法解析、拍数校验、难度库自测
 assets/icon.png          托盘 / 窗口图标
 assets/icon.ico          快捷方式 / 安装包图标
@@ -131,6 +134,7 @@ npm run test:pitch
 npm run test:melody   # 简谱解析 + 试听时间轴，61 项
 npm run test:free     # 自由唱切音 + 对齐，41 项
 npm run test:rhythm   # 节奏型写法解析 + 难度库，106 项
+npm run test:play     # 连音符合并 + 力度分档 + 事件时间轴，40 项
 ```
 
 ## 节奏型的写法与解析
@@ -285,12 +289,49 @@ YIN 在人声上会把音判低一个八度，换声区、气声尤其明显。�
 
 **另存为文件走 IPC。** 渲染层拿不到 `fs`，`window.desktop.saveRecording(name, bytes)` 把 `Uint8Array` 送到主进程，主进程弹 `dialog.showSaveDialog` 再写盘。用户取消时 IPC 返回 `null`，界面上什么都不该发生。手机端没有这个 API，退化成 `<a download>`。
 
+## 唱谱的输入：为什么拆三层
+
+用户打的谱子要经过三次变形才变成声音。以前这三步挤在一个文件里，改语法会碰到判定，改音色会碰到排程，所以现在按职责切开：
+
+| 文件 | 输入 → 输出 | 改什么就动它 |
+|---|---|---|
+| `jianpu-parse.js` | 文本 → 乐谱模型（`midi` / `beats` / `start` / 连音标记） | 加符号、支持拍号、支持反复记号 |
+| `score-play.js` | 模型 → 发声事件（秒 / 时长 / 力度） | 重音规则、连音处理、跳音断奏 |
+| `melody-core.js` | 录音 → 和模型对比的报告 | 判定阈值、切音参数、对齐代价 |
+
+三层的契约只有那一个「乐谱模型」结构，谁都不用知道别人内部的实现。
+
+**连音符在解析层只打标记，到排程层才合并。** 谱面是按 `notes` 一格一格画的，解析期一合并，第二个音就从屏幕上消失了。所以 `~` 只写 `tieToNext` / `tieFromPrev`，`buildDemoEvents` 才把拍数相加、只产一个事件——谱面是两个音，声音是一个长音、只击键一次。
+
+**连错要说话，不能静默。** `3 ~ 5` 两边不是同一个音，只能是笔误，给警告并按两个音处理；`~` 在开头、连到休止符、连写两个，都给警告。静默吞掉的话，用户听到的和他写的对不上，却不知道哪里错了。
+
+**力度在排程层算，因为只有它知道拍位。** 4/4 按 强-弱-次强-弱 分四档，半拍和切分统一压到最低档——否则切分音会比正拍还响，听起来像打嗝。
+
+## 钢琴音色：三段包络
+
+`Piano.voiceAt()` 里一个音由 5 个正弦分音叠成，每个分音走同一条三段包络：
+
+| 段 | 参数 | 为什么 |
+|---|---|---|
+| 起音 | 6–14ms 到峰值，`vel` 越小起得越慢 | 慢起音听起来像电子琴/口琴，钢琴的音头必须是硬的 |
+| 保持 | 降到峰值的 34–52%，之后缓慢下漂 | 旧版是「整体指数衰减到底」：四拍的音后两拍几乎没有声音，听起来是一个短音加一片空气 |
+| 渐出 | 末尾 `clamp(dur×0.28, 0.09, 0.45)` 秒收到零 | 硬切会「咔」一声；松键的尾巴是钢琴最重要的特征之一 |
+
+音量同时受三个维度影响：`vel`（拍位力度）、音高（越高高次泛音越少，真钢琴高音区接近纯正弦）、每个分音自己的衰减系数（高次分音衰减更快，所以音会「变暗」）。
+
+改这些参数**不要靠猜**。用 `OfflineAudioContext` 渲染出来量包络：起音是否在 30ms 内到峰、1.5 秒时还剩多少、末尾有没有收干净。听感可以主观，曲线不行。
+
 ## 数据存储
 
 | 数据 | 开发环境 | 打包后 |
 |---|---|---|
 | 曲谱图片 + `index.json` | `__dirname/scores/` | `app.getPath("userData")/scores/` |
 | 窗口状态 | `userData/window-state.json` | 同左 |
+| 唱谱草稿 | `localStorage: eartrainer.melody.text` / `.bpm` | 同左（渲染进程） |
+
+**手打的谱子必须自动存。** 用户花二十分钟敲完一张谱，关掉软件就没了，这不是小毛病。`melody.js` 里 `el.text` 的 `input` 事件 300ms 防抖后写 localStorage，`readDraft()` 在 `initMelody()` 末尾读回来，顺带恢复速度。
+
+**别在进程被强杀时验证这条。** Chromium 的 localStorage 落盘是异步的：`taskkill /F` 会把刚写的几秒丢掉，看起来像「保存失效」。要走正常退出（`window.desktop.quit()` → `app.quit()`）才会 flush。这在实测里骗过我一次。
 
 **曲谱路径必须保留 `isPackaged` 分支。** 打包后 `__dirname` 指向 `app.asar` 内部，只读，`fs.mkdirSync` 会抛 `EROFS`，曲谱功能整体失效。开发时 `__dirname` 就是项目根目录、可写，所以这个错误只在打包后暴露。
 

@@ -175,7 +175,7 @@ L5  平台层    Electron / Chromium / Web Audio / Node 标准库
 L4  主进程    main.js           窗口 · 协议 · HTTP · IPC · 文件
 L3  应用外壳  app.js            环境判断 · tab · 麦克风 · 音准表 · 键盘
 L2  练习模块  sing / pitch / interval / scores / rhythm / melody
-L1  领域逻辑  theory / melody-core / rhythm-core
+L1  领域逻辑  theory / jianpu-parse / score-play / melody-core / rhythm-core
 L0  引擎      audio-engine（Tuner / Piano）· pitch-worklet（YIN）
 
               shared.js  ← 横切 L2/L3：DOM 工具 · 音频单例 · 麦克风状态 · 统计
@@ -222,8 +222,10 @@ renderer/
   scores.js            264  曲谱列表 / 大图查看 / 自动滚 / 置顶
   rhythm-core.js       201  节奏型写法解析 + 难度库（纯数据）
   rhythm.js            949  节奏谱渲染 / 音频调度 / 敲击判定
-  melody-core.js       572  简谱解析 / 移调 / 切音 / 对齐 / 分析（纯函数）
-  melody.js            867  唱谱评测的界面：谱子 / 定调 / 试听 / 报告
+  melody-core.js       332  判定：切音 / 对齐 / 定调 / 音分偏差（纯函数）
+  jianpu-parse.js      271  输入层：简谱文本 → 乐谱模型（纯函数）
+  score-play.js         79  输入层：乐谱模型 → 发声事件（时值 / 连音 / 力度）
+  melody.js            909  唱谱评测的界面：谱子 / 定调 / 试听 / 报告
   take-recorder.js     113  录音采集（MediaRecorder），只交 Blob
   take-player.js       207  录音回放（单个 <audio>），支持整段与分段
   take-store.js        173  IndexedDB 录音库，元数据与音频分开存
@@ -233,6 +235,7 @@ test/
   pitch-accuracy.mjs       合成正弦波验证 YIN 精度
   melody-core.test.mjs     简谱解析 / 移调 / 试听时间轴，61 项
   melody-free.test.mjs     切音 / 序列对齐 / 定调 / 漏唱多唱，41 项
+  score-play.test.mjs      连音符合并 / 力度分档 / 事件时间轴，40 项
   rhythm-core.test.mjs     节奏型解析 / 拍数校验 / 难度库，106 项
 assets/                    图标
 scores/                    曲谱数据（gitignore，运行时创建）
@@ -297,18 +300,53 @@ record (ok) / renderStats () / resetStats ()
 2. 频率超出 60–1400Hz 或 `clarity < 0.55` 判为无音高
 3. 通过后取最近 5 帧的**中位数**，压掉单帧跳变
 
-**Piano**：五层正弦叠加 + 指数包络的钢琴音色。
+**Piano**：五层正弦叠加 + 三段包络的钢琴音色。
 
 | 方法 | 说明 |
 |---|---|
-| `voiceAt(midi, at, dur)` | 在 ctx 绝对时刻同步发声，返回 `{oscs, master, at, end}` 供中途掐断 |
-| `tone(midi, dur, delay)` | `voiceAt` 的 async 包装，一次性排程 |
+| `voiceAt(midi, at, dur, {vel})` | 在 ctx 绝对时刻同步发声，返回 `{oscs, master, at, end}` 供中途掐断 |
+| `tone(midi, dur, delay, {vel})` | `voiceAt` 的 async 包装，一次性排程 |
 | `sequence(midis, gap, dur)` | 顺序播放 |
 | `chord(midis, dur)` | 同时播放 |
 
 音色参数**只存在于 `voiceAt` 一处**，`tone` 是包装。这是为了避免「试听」和「参考音」出现两套音色。
 
+包络分三段，模拟击键而不是「响一下就没」：
+
+| 段 | 时间 | 作用 |
+|---|---|---|
+| 起音 | 6–14ms 到峰值（`vel` 越大越快） | 音头要硬，不做渐入——慢起音听起来像电子琴 |
+| 保持 | 峰值降到 sustaining（34–52%），其后缓慢下漂 | 长音不会先响后闷；旧版是整体指数衰减到底，四拍的音后半段几乎没有声音 |
+| 渐出 | 末尾 `clamp(dur×0.28, 0.09, 0.45)` 秒指数收掉 | 松键的味道；不留尾巴会「咔」一声 |
+
+三个音量维度，都乘在这里：`vel`（0–1，来自 `score-play.js` 的拍位分档）、音高（越高高次泛音越少）、以及每个分音自己的衰减系数。
+
 每次发声都会调 `tuner.gate(lead + dur + 0.35)`，防止外放的琴声被当成用户唱的音。
+
+### 6.2b 简谱的三层
+
+改「输入」这件事以前散在 `melody-core.js` 里，现在按职责切开，改一层不用怕碰坏另外两层：
+
+```
+文本        "3__ ~ 3 5 | 1 - - -"
+  │  jianpu-parse.js  parseJianpu()      语法层：token → 音符（音高、拍数、起点、连音标记）
+  ▼
+乐谱模型    {notes:[{midi, beats, start, tieToNext…}], totalBeats}
+  │  score-play.js   buildDemoEvents()   排程层：模型 → 事件（秒、时长、力度、连音合并）
+  ▼
+发声事件    [{i, midi, t0, dur, vel, tieCount}]
+  │  audio-engine.js Piano.voiceAt()     音色层：事件 → 声音
+  ▼
+声音
+  │  melody-core.js  analyzeFree()       判定层：录音 → 和模型对比（不要事件，要音高序列）
+  ▼
+报告
+```
+
+**连音符为什么在解析层只打标记、到排程层才合并**：谱面是按 `notes` 一格一格画的，解析期合并会让第二个音从屏幕上消失。所以 `tieToNext` / `tieFromPrev` 只是标记，`buildDemoEvents` 才把 `beats` 相加、只产一个事件——看起来是两个音，听起来是一个长音只是击键一次。
+
+**力度在排程层算，不在音色层算**：拍位信息只有排程层有。4/4 的强-弱-次强-弱，半拍与切分统一压到最低档，免得切分音比正拍还响。
+
 
 ### 6.3 theory.js
 
@@ -460,13 +498,15 @@ viewer：缩放 / 拖动 / 自动滚（rAF）/ 窗口置顶（IPC）
 ### 7.6 试听（可暂停）
 
 ```
-buildDemoEvents(score, { bpm, shift })
-   → { events: [{ i, midi, t0, dur }], total }   纯数据，可单测
+jianpu-parse.parseJianpu(text)          → 乐谱模型（音高 / 拍数 / 起点 / 连音标记）
+score-play.buildDemoEvents(model, {bpm, shift})
+   → { events: [{ i, midi, t0, dur, vel, tieCount }], total }   纯数据，可单测
 
 播放：按 seek 把剩余事件排进 ctx，句柄存 demo.nodes
 暂停：seek += ctx.currentTime - startedAt，再 stop() 掉所有 osc
 继续：从新 seek 重排，落在音中间只放后半截
 进度：rAF 读真实 ctx.currentTime
+高亮：`tieCount` 个被连进来的格子一起亮
 ```
 
 没有用 `ctx.suspend()`：麦克风和发声共用一个 `AudioContext`，suspend 会把拾音一起冻住，恢复后音高帧时间戳与实际错位。
@@ -560,6 +600,7 @@ session = {
 | 今日统计 | `localStorage: st-stats-v1` | 按日期自动作废 |
 | 自定义节奏型 | `localStorage: eartrainer.rhythm.text` | 长期 |
 | 节奏难度 | `localStorage: eartrainer.rhythm.level` | 长期 |
+| 唱谱草稿 | `localStorage: eartrainer.melody.text` + `.bpm` | 停手 300ms 落盘；下次启动 `readDraft()` 读回 |
 | 当前录音 | 内存（Blob） | 换谱 / 重新录制 / 删除即从面板上摘掉 |
 | 录过的音 | IndexedDB `eartrainer-takes`（meta + blobs 两个 store） | 每录一段自动写入，上限 50 条，超出删最旧；可在列表里改名、导出、删 |
 
@@ -577,6 +618,7 @@ session = {
 | `npm run test:pitch` | 音高检测精度 |
 | `npm run test:melody` | 简谱解析 / 移调 / 试听时间轴，61 项 |
 | `npm run test:free` | 切音 / 对齐 / 定调，41 项 |
+| `npm run test:play` | 连音符合并 / 力度分档，40 项 |
 | `npm run test:rhythm` | 节奏型解析，106 项 |
 
 打包配置在 `package.json` 的 `build` 字段：
@@ -597,6 +639,7 @@ session = {
 | `test/pitch-accuracy.mjs` | YIN 在合成正弦波上的频率误差（C2–A5） | 全音域扫描 | `npm run test:pitch` |
 | `test/melody-core.test.mjs` | 简谱解析、八度/升降号、附点延长、移调、试听时间轴 | 61 | `npm run test:melody` |
 | `test/melody-free.test.mjs` | 切音、对齐、定调、漏唱、多唱、只唱半句、低八度误判 | 41 | `npm run test:free` |
+| `test/score-play.test.mjs` | 连音符合并与跨小节、错连警告、力度分档、切分不压正拍、事件时间轴与移调 | 40 | `npm run test:play` |
 | `test/rhythm-core.test.mjs` | 时值换算、休止与延长、三连音、拍数校验、错误文案、难度库 | 106 | `npm run test:rhythm` |
 
 **测试的边界划在「纯逻辑」和「UI」之间**：
